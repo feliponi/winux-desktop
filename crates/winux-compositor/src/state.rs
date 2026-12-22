@@ -3,7 +3,10 @@
 use std::{collections::HashMap, ffi::OsString, process::Command, sync::Arc, time::Instant};
 
 use smithay::{
-    backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
+    backend::{
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
+        winit::WinitGraphicsBackend,
+    },
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::Keycode},
     output::Output,
@@ -21,11 +24,13 @@ use smithay::{
     wayland::{
         compositor::{CompositorClientState, CompositorState},
         dmabuf::DmabufState,
+        fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::XdgShellState,
         shm::ShmState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -42,6 +47,10 @@ pub struct Winux {
 
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub output: Output,
+    pub damage_tracker: OutputDamageTracker,
+    pub redraw_queued: bool,
+    /// Frames drawn since start.
+    pub frames: u64,
 
     pub space: Space<Window>,
     /// Decides geometry, stacking and focus. `sync_layout` applies it to `space`.
@@ -60,6 +69,8 @@ pub struct Winux {
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
     pub _output_manager_state: OutputManagerState,
+    pub _fractional_scale_state: FractionalScaleManagerState,
+    pub _viewporter_state: ViewporterState,
     pub data_device_state: DataDeviceState,
     pub seat_state: SeatState<Winux>,
     pub seat: Seat<Winux>,
@@ -93,7 +104,10 @@ impl Winux {
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,
+            damage_tracker: OutputDamageTracker::from_output(&output),
             output,
+            redraw_queued: false,
+            frames: 0,
             space,
             stack: WindowStack::new(Rect::new(0, 0, 0, 0)),
             work_area: Rect::new(0, 0, 0, 0),
@@ -107,6 +121,8 @@ impl Winux {
             shm_state: ShmState::new::<Self>(&dh, vec![]),
             dmabuf_state: DmabufState::new(),
             _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
+            _fractional_scale_state: FractionalScaleManagerState::new::<Self>(&dh),
+            _viewporter_state: ViewporterState::new::<Self>(&dh),
             data_device_state: DataDeviceState::new::<Self>(&dh),
             seat_state,
             seat,

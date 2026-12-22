@@ -7,10 +7,19 @@ BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
 [ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input || exit 1
-export NO_COLOR=1
+export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
-# run <log> <args...>: runs the compositor for 8 s; fails unless it exits cleanly.
-run() { local log=$1; shift; timeout -k 2 20 "$BIN" --exit-after 8 "$@" >"$log" 2>&1; }
+# run <log> <args...>: runs the compositor and fails unless it exits cleanly.
+# Runs last 4 s, or 3 s longer than the input script, unless --exit-after says otherwise.
+# Rendering errors fail every case.
+run() {
+    local log=$1 seconds=4; shift
+    if [[ " $* " == *" --input-script "* ]]; then
+        seconds=$(($(tail -n1 "${log%.log}.input" | cut -d' ' -f1) / 1000 + 4))
+    fi
+    timeout -k 2 25 "$BIN" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
+    ! grep -E 'ERROR|could not draw' "$log" | tail -n1 | grep .
+}
 has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 
 # script <log> <lines>: writes an input script beside the log and prints its path.
@@ -138,6 +147,27 @@ case_focus_next() {
 case_quit_key() {
     run "$1" --command foot --exit-after 15 --input-script "$(script "$1" '500 key alt+shift+e')" &&
         has "$1" "quit requested"
+}
+
+# max_frames <log> <limit>
+max_frames() {
+    local n; n=$(grep -oE 'frames=[0-9]+' "$1" | cut -d= -f2)
+    [ -n "$n" ] && [ "$n" -ge 1 ] && [ "$n" -le "$2" ] || { echo "drew ${n:-an unknown number of} frames, allowed 1 to $2"; return 1; }
+}
+
+case_idle() { run "$1" --exit-after 8 --no-xwayland && max_frames "$1" 10; }
+case_idle_client() { run "$1" --exit-after 8 --command foot && max_frames "$1" 30; }
+
+# A busy client must keep drawing: redraw on demand may not lose frame callbacks.
+case_busy_client() {
+    run "$1" --exit-after 8 --command "foot sh -c 'while :; do echo \$RANDOM; sleep 0.05; done'" || return 1
+    local n; n=$(grep -oE 'frames=[0-9]+' "$1" | cut -d= -f2)
+    [ "${n:-0}" -ge 60 ] || { echo "only ${n:-0} frames for a busy client"; return 1; }
+}
+
+case_scale() {
+    run "$1" --scale 1.5 --command foot && has "$1" "window mapped app_id=foot" &&
+        has "$1" "preferred_scale=1.5"
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

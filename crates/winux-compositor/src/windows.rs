@@ -264,6 +264,7 @@ impl Winux {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
         self.loop_handle.insert_idle(Self::refresh_pointer_focus);
+        self.queue_redraw();
     }
 
     /// Points the pointer at whatever is under it now, after windows moved without it.

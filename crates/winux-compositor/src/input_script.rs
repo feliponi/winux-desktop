@@ -27,6 +27,7 @@ enum Command {
     Tap(Vec<Keycode>),
     Run(String),
     State,
+    Screenshot(String),
 }
 
 pub fn parse(text: &str) -> Result<Vec<Step>, String> {
@@ -56,6 +57,7 @@ fn parse_line(line: &str) -> Option<Step> {
         "key" => Command::Tap(keys(argument)?),
         "run" => Command::Run(argument.into()),
         "state" => Command::State,
+        "screenshot" => Command::Screenshot(argument.into()),
         _ => return None,
     };
     Some(Step { at: Duration::from_millis(at.parse().ok()?), command })
@@ -115,6 +117,11 @@ impl Winux {
             }
             Command::Run(command) => self.spawn(&command),
             Command::State => self.log_layout(),
+            Command::Screenshot(path) => {
+                if let Err(err) = self.screenshot(&path) {
+                    tracing::error!(%err, "could not take screenshot");
+                }
+            }
         }
     }
 

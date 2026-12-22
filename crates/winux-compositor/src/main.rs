@@ -7,6 +7,7 @@ mod input;
 #[cfg(feature = "test-input")]
 mod input_script;
 mod keybindings;
+mod render;
 mod state;
 mod windows;
 mod winit;
@@ -71,5 +72,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing::warn!(%err, "could not flush clients");
         }
     })?;
+    tracing::info!("frames={}", state.frames);
     Ok(())
 }

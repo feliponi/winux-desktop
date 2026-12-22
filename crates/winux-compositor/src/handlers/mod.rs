@@ -1,4 +1,5 @@
 pub mod compositor;
+mod scale;
 pub mod xdg_shell;
 
 use crate::state::Winux;

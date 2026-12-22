@@ -35,6 +35,8 @@ impl Winux {
         match self.draw() {
             Ok(true) => {
                 self.frames += 1;
+                #[cfg(feature = "test-input")]
+                self.log_menu_latency();
                 self.send_frame_callbacks();
             }
             // Applications may wait for a callback even if their commit changed nothing visible.

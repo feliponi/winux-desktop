@@ -97,6 +97,9 @@ pub struct Winux {
     /// Host input is ignored while a script controls the session.
     #[cfg(feature = "test-input")]
     pub scripted: bool,
+    /// When the last click ended, until a menu appears.
+    #[cfg(feature = "test-input")]
+    pub clicked_at: Option<Instant>,
 }
 
 impl Winux {
@@ -156,6 +159,8 @@ impl Winux {
             script: None,
             #[cfg(feature = "test-input")]
             scripted: false,
+            #[cfg(feature = "test-input")]
+            clicked_at: None,
         })
     }
 

@@ -1,16 +1,18 @@
 //! Scripted input for automated tests. Each line is `<milliseconds> <command> [arguments]`, timed
 //! from the moment the first window appears.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState},
+    desktop::{PopupManager, layer_map_for_output},
     input::keyboard::Keycode,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
 
 use crate::{
     focus::KeyboardFocus,
+    handlers::compositor::has_buffer,
     input::{BTN_LEFT, BTN_RIGHT},
     state::Winux,
 };
@@ -112,7 +114,10 @@ impl Winux {
         let time = InputTime::now();
         match command {
             Command::Move(x, y) => self.on_pointer_motion((x, y).into(), time),
-            Command::Button(button, state) => self.on_button(button, state, time),
+            Command::Button(button, state) => {
+                self.clicked_at = (state == ButtonState::Released).then(Instant::now);
+                self.on_button(button, state, time);
+            }
             Command::Key(keys, state) => {
                 keys.into_iter().for_each(|key| self.on_key(key, state, time));
             }
@@ -138,6 +143,17 @@ impl Winux {
                     tracing::error!(%err, "could not take screenshot");
                 }
             }
+        }
+    }
+
+    /// Logs the time from the end of a click to the first frame that shows a menu of a panel.
+    pub fn log_menu_latency(&mut self) {
+        let shown = layer_map_for_output(&self.output).layers().any(|layer| {
+            PopupManager::popups_for_surface(layer.wl_surface())
+                .any(|(popup, _)| has_buffer(popup.wl_surface()))
+        });
+        if shown && let Some(clicked) = self.clicked_at.take() {
+            tracing::info!("menu_ms={}", clicked.elapsed().as_millis());
         }
     }
 

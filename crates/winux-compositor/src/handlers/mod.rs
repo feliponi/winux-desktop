@@ -1,3 +1,4 @@
+mod activation;
 pub mod compositor;
 mod layer_shell;
 mod scale;

@@ -14,7 +14,10 @@ use winux_wm::{Edges, Rect, WindowId};
 
 use crate::{
     focus::KeyboardFocus,
-    handlers::{compositor::has_buffer, xdg_shell::app_id},
+    handlers::{
+        compositor::has_buffer,
+        xdg_shell::{app_id, title},
+    },
     state::Winux,
     xwayland,
 };
@@ -63,6 +66,13 @@ pub struct Managed {
 }
 
 impl Managed {
+    pub fn title(&self) -> String {
+        match self.window.underlying_surface() {
+            WindowSurface::Wayland(toplevel) => title(toplevel),
+            WindowSurface::X11(surface) => surface.title(),
+        }
+    }
+
     pub fn close(&self) {
         match self.window.underlying_surface() {
             WindowSurface::Wayland(toplevel) => toplevel.send_close(),
@@ -308,6 +318,7 @@ impl Winux {
         }
         self.sync_x11_stacking();
         self.sync_keyboard_focus();
+        self.sync_taskbars();
         self.loop_handle.insert_idle(Self::refresh_pointer_focus);
         self.queue_redraw();
     }

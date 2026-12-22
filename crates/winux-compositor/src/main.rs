@@ -10,6 +10,7 @@ mod input_script;
 mod keybindings;
 mod render;
 mod state;
+mod taskbar;
 mod windows;
 mod winit;
 mod xwayland;

@@ -48,7 +48,12 @@ impl XdgShellHandler for Winux {
             self.id_for_surface(surface.wl_surface()).and_then(|id| self.windows.get_mut(&id))
         {
             managed.app_id = app_id(&managed.window);
+            self.sync_taskbars();
         }
+    }
+
+    fn title_changed(&mut self, _: ToplevelSurface) {
+        self.sync_taskbars();
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
@@ -213,6 +218,16 @@ impl Winux {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
     }
+}
+
+pub fn title(toplevel: &ToplevelSurface) -> String {
+    with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|data| data.lock().unwrap().title.clone())
+            .unwrap_or_default()
+    })
 }
 
 pub fn app_id(window: &Window) -> String {

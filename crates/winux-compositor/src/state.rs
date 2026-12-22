@@ -34,6 +34,7 @@ use smithay::{
         shm::ShmState,
         socket::ListeningSocketSource,
         viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
         xwayland_shell::XWaylandShellState,
     },
     xwayland::X11Wm,
@@ -41,7 +42,10 @@ use smithay::{
 
 use winux_wm::{Rect, WindowId, WindowStack};
 
-use crate::windows::{Managed, Unmapped};
+use crate::{
+    taskbar::TaskbarState,
+    windows::{Managed, Unmapped},
+};
 
 pub struct Winux {
     pub start_time: Instant,
@@ -85,6 +89,8 @@ pub struct Winux {
     pub x11_display: Option<u32>,
     pub startup_command: Option<String>,
     pub layer_shell_state: WlrLayerShellState,
+    pub taskbars: TaskbarState,
+    pub activation_state: XdgActivationState,
     pub _output_manager_state: OutputManagerState,
     pub _fractional_scale_state: FractionalScaleManagerState,
     pub _viewporter_state: ViewporterState,
@@ -147,6 +153,8 @@ impl Winux {
             xwm: None,
             x11_display: None,
             startup_command: None,
+            taskbars: TaskbarState::new(&dh),
+            activation_state: XdgActivationState::new::<Self>(&dh),
             layer_shell_state: WlrLayerShellState::new::<Self>(&dh),
             _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
             _fractional_scale_state: FractionalScaleManagerState::new::<Self>(&dh),

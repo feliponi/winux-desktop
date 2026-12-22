@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --example layer_bar || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
@@ -374,6 +374,52 @@ case_x11_clipboard() {
 3300 key v
 4000 state")" || return 1
     has "$1" "tk: clipboard wayland-text" && has target/smoke/clipboard.txt "terminal: clipboard x11-text"
+}
+
+EXAMPLES=$PWD/target/debug/examples
+
+# A taskbar sees windows appear, change and close, and can control them.
+case_taskbar() {
+    local do="$EXAMPLES/toplevels"
+    run "$1" --command "foot --title=One --app-id=one & sleep 0.5; $do watch & exec foot --title=Two --app-id=two" \
+        --input-script "$(script "$1" \
+"1000 run $do activate one
+1400 state
+1500 run $do minimize one
+1900 state
+2000 run $do maximize two
+2400 state
+2500 run $do activate one
+2900 state
+3000 run $do unmaximize two
+3400 state
+3500 run $do close two
+4200 state")" || return 1
+    has "$1" "toplevel one title=[One] states=[activated]" && has "$1" "toplevel one title=[One] states=[minimized]" &&
+        has "$1" "toplevel two title=[Two] states=[maximized+activated]" && has "$1" "toplevel two closed" &&
+        [ "$(grep -o 'layout app_id=[a-z]*' "$1" | cut -d= -f2 | paste -sd' ')" = "two one two two two one two one one" ] ||
+        { echo "wrong windows: $(grep -o 'layout app_id=[a-z]*' "$1" | cut -d= -f2 | paste -sd' ')"; return 1; }
+}
+
+# X11 windows appear in the taskbar as well.
+case_taskbar_x11() {
+    run "$1" --command "$EXAMPLES/toplevels watch & $TK" --input-script "$(script "$1" \
+"1000 run $EXAMPLES/toplevels close Tkclient
+2000 state")" || return 1
+    has "$1" "toplevel Tkclient title=[tkclient] states=[activated]" && has "$1" "toplevel Tkclient closed" && has "$1" "layout empty"
+}
+
+# An application may come to the front only as a result of user input.
+case_activation() {
+    run "$1" --command "$EXAMPLES/activation" --input-script "$(script "$1" \
+'600 state
+700 key v
+1000 state
+1100 key c
+1400 state')" || return 1
+    layout "$1" 2 && expect "the second window in front" '[ $focused = true ]' &&
+        layout "$1" 4 && expect "no change without user input" '[ $focused = true ]' &&
+        grep -o 'layout app_id=.*' "$1" | tail -1 | grep -q 'app_id=first .*keyboard=true' || { echo "the first window did not come to the front"; return 1; }
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

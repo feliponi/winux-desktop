@@ -77,6 +77,10 @@ impl WindowStack {
         self.get(id).is_some_and(|window| window.maximized)
     }
 
+    pub fn is_minimized(&self, id: WindowId) -> bool {
+        self.minimized.contains(&id)
+    }
+
     /// Maximizes or restores a window and returns its new geometry.
     pub fn toggle_maximize(&mut self, id: WindowId) -> Option<Rect> {
         let window = self.get_mut(id)?;

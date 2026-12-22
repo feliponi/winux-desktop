@@ -112,7 +112,7 @@ without a display. Crates are created in the phase that needs them.
 
 - Compositor: GLES, damage tracking, no redraw when idle, direct scanout for full-screen windows.
 - Mica effect: blur the wallpaper **once** and cache it. No live blur by default.
-- Shell: compare Iced's CPU renderer (tiny-skia) with its GPU renderer (wgpu) before choosing.
+- Shell: Iced with its CPU renderer (tiny-skia), chosen from [measurements](phase-1-results.md).
 
 ### XWayland
 
@@ -125,10 +125,10 @@ Satellite remains the fallback if maintaining this proves too costly.
 | # | Risk | Response |
 |---|---|---|
 | 1 | **Title bars will not be uniform.** GNOME-style and many browser windows draw their own | Draw Windows-style bars where applications allow it. Offer snap layouts through Super+Z and screen-edge dragging, not only by hovering maximize |
-| 2 | Iced shell memory or popup behaviour is inadequate | Spike before building the shell. Fallback: GTK4 with gtk4-layer-shell |
+| 2 | ~~Iced shell memory or popup behaviour is inadequate~~ Settled in Phase 1: 16 MiB with the menu open, see [results](phase-1-results.md). Open: smooth animation with the CPU renderer | Measure one animation early in Phase 2. Fallback: the GPU renderer, one cargo feature |
 | 3 | Scope: a desktop is years of work for one person | Each phase ends in something usable; no phase starts before its predecessor's exit test passes |
 | 4 | Screen sharing and screenshots need a portal backend | Planned in Phase 3 |
-| 5 | Smithay API churn | Pinned commit; Smithay types stay out of `winux-wm` |
+| 5 | Smithay API churn; new `iced_exwlshell` versions need a newer Rust than the pinned 1.93.1 | Pinned versions; Smithay types stay out of `winux-wm`; update the compiler deliberately |
 | 6 | Slow builds on a 2-core fanless CPU | mold, few features, optimized dependencies only, small crates |
 | 7 | DisplayLink virtual cards confuse GPU selection | Select by render node; test with evdi loaded |
 | 8 | Nemo's desktop icons will probably not work: `nemo-desktop` has no layer-shell linkage | Draw icons in our shell; use Nemo or Nautilus for file windows |

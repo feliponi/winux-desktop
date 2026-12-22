@@ -9,6 +9,7 @@ use smithay::{
         renderer::{ImportDma, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
+    desktop::layer_map_for_output,
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{calloop::EventLoop, wayland_server::Display},
     utils::{Physical, Size, Transform},
@@ -52,10 +53,7 @@ pub fn init(
     state.update_work_area();
 
     event_loop.handle().insert_source(events, |event, _, state| match event {
-        WinitEvent::Resized { size, .. } => {
-            state.output.change_current_state(Some(self::mode(size)), None, None, None);
-            state.update_work_area();
-        }
+        WinitEvent::Resized { size, .. } => state.host_resized(size),
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.redraw(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
@@ -69,6 +67,13 @@ fn mode(size: Size<i32, Physical>) -> Mode {
 }
 
 impl Winux {
+    pub fn host_resized(&mut self, size: Size<i32, Physical>) {
+        self.output.change_current_state(Some(mode(size)), None, None, None);
+        layer_map_for_output(&self.output).arrange();
+        self.update_work_area();
+        self.queue_redraw();
+    }
+
     /// Lets GPU applications share buffers with us instead of copying them.
     fn advertise_dmabuf(&mut self) {
         let formats = self.backend.renderer().dmabuf_formats();

@@ -1,12 +1,13 @@
 //! Scripted input for automated tests. Each line is `<milliseconds> <command> [arguments]`, timed
 //! from the moment the first window appears.
 
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState},
     input::keyboard::Keycode,
     reexports::calloop::timer::{TimeoutAction, Timer},
+    wayland::seat::WaylandFocus,
 };
 
 use crate::{
@@ -28,6 +29,8 @@ enum Command {
     Run(String),
     State,
     Screenshot(String),
+    /// Resizes the host window, as a user would by dragging its border.
+    ResizeHost(u32, u32),
 }
 
 pub fn parse(text: &str) -> Result<Vec<Step>, String> {
@@ -57,6 +60,10 @@ fn parse_line(line: &str) -> Option<Step> {
         "key" => Command::Tap(keys(argument)?),
         "run" => Command::Run(argument.into()),
         "state" => Command::State,
+        "resize-host" => {
+            let (w, h) = argument.split_once(' ')?;
+            Command::ResizeHost(w.parse().ok()?, h.parse().ok()?)
+        }
         "screenshot" => Command::Screenshot(argument.into()),
         _ => return None,
     };
@@ -117,6 +124,13 @@ impl Winux {
             }
             Command::Run(command) => self.spawn(&command),
             Command::State => self.log_layout(),
+            Command::ResizeHost(w, h) => {
+                let size = smithay::reexports::winit::dpi::PhysicalSize::new(w, h);
+                // Wayland applies the size at once and sends no event for it.
+                if self.backend.window().request_surface_size(size.into()).is_some() {
+                    self.host_resized((w as i32, h as i32).into());
+                }
+            }
             Command::Screenshot(path) => {
                 if let Err(err) = self.screenshot(&path) {
                     tracing::error!(%err, "could not take screenshot");
@@ -128,6 +142,7 @@ impl Winux {
     /// Logs the visible windows from bottom to top.
     fn log_layout(&self) {
         let visible = self.stack.visible();
+        let keyboard = self.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());
         if visible.is_empty() {
             tracing::info!("layout empty");
         }
@@ -137,7 +152,7 @@ impl Winux {
                 continue;
             };
             tracing::info!(
-                "layout app_id={} x={} y={} w={} h={} maximized={} focused={}",
+                "layout app_id={} x={} y={} w={} h={} maximized={} focused={} keyboard={}",
                 managed.app_id,
                 rect.x,
                 rect.y,
@@ -145,6 +160,7 @@ impl Winux {
                 rect.h,
                 self.stack.is_maximized(id),
                 self.stack.focused() == Some(id),
+                keyboard.is_some() && keyboard == managed.window.wl_surface().map(Cow::into_owned),
             );
         }
     }

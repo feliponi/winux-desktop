@@ -41,6 +41,7 @@ impl CompositorHandler for Winux {
             }
         }
         self.commit_unmapped(surface);
+        self.commit_layer(surface);
         self.commit_popup(surface);
         self.queue_redraw();
     }

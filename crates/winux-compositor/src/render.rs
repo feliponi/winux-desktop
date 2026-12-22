@@ -4,11 +4,15 @@ use std::time::Duration;
 
 use smithay::{
     backend::renderer::{
-        Frame, Renderer, element::surface::WaylandSurfaceRenderElement, gles::GlesRenderer,
+        Frame, Renderer,
+        element::{AsRenderElements, surface::WaylandSurfaceRenderElement},
+        gles::GlesRenderer,
     },
-    desktop::space::render_output,
+    desktop::{Space, Window, layer_map_for_output},
+    output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::Transform,
+    wayland::shell::wlr_layer::Layer,
 };
 
 use crate::state::Winux;
@@ -63,19 +67,12 @@ impl Winux {
         let age = self.backend.buffer_age().unwrap_or(0);
 
         let (renderer, mut framebuffer) = self.backend.bind()?;
-        let damage = render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
-            &self.output,
-            renderer,
-            &mut framebuffer,
-            1.0,
-            age,
-            [&self.space],
-            &[],
-            &mut self.damage_tracker,
-            BACKGROUND,
-        )?
-        .damage
-        .cloned();
+        let elements = scene(&self.space, &self.output, renderer);
+        let damage = self
+            .damage_tracker
+            .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
+            .damage
+            .cloned();
         drop(framebuffer);
 
         let Some(damage) = damage else { return Ok(false) };
@@ -90,7 +87,47 @@ impl Winux {
                 Some(self.output.clone())
             });
         }
+        for layer in layer_map_for_output(&self.output).layers() {
+            layer.send_frame(&self.output, time, Some(Duration::ZERO), |_, _| {
+                Some(self.output.clone())
+            });
+        }
     }
+}
+
+type SceneElement = WaylandSurfaceRenderElement<GlesRenderer>;
+
+/// Everything visible, from top to bottom.
+///
+/// Smithay's own `render_output` draws panels in creation order. The protocol wants them in layer
+/// order: an overlay stays above a normal panel that was created later.
+fn scene(space: &Space<Window>, output: &Output, renderer: &mut GlesRenderer) -> Vec<SceneElement> {
+    let scale = output.current_scale().fractional_scale();
+    let mut elements = layer_elements(output, [Layer::Overlay, Layer::Top], renderer);
+    if let Some(region) = space.output_geometry(output) {
+        elements.extend(space.render_elements_for_region(renderer, &region, scale, 1.0));
+    }
+    elements.extend(layer_elements(output, [Layer::Bottom, Layer::Background], renderer));
+    elements
+}
+
+fn layer_elements(
+    output: &Output,
+    layers: [Layer; 2],
+    renderer: &mut GlesRenderer,
+) -> Vec<SceneElement> {
+    let scale = output.current_scale().fractional_scale();
+    let map = layer_map_for_output(output);
+    let mut elements = Vec::new();
+    for layer in layers.into_iter().flat_map(|level| map.layers_on(level).rev()) {
+        if let Some(geometry) = map.layer_geometry(layer) {
+            let location = geometry.loc.to_physical_precise_round(scale);
+            let drawn: Vec<SceneElement> =
+                layer.render_elements(renderer, location, scale.into(), 1.0);
+            elements.extend(drawn);
+        }
+    }
+    elements
 }
 
 #[cfg(feature = "test-input")]
@@ -114,17 +151,8 @@ impl Winux {
         let renderer = self.backend.renderer();
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut texture)?;
-        render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
-            &self.output,
-            renderer,
-            &mut framebuffer,
-            1.0,
-            0,
-            [&self.space],
-            &[],
-            &mut tracker,
-            BACKGROUND,
-        )?;
+        let elements = scene(&self.space, &self.output, renderer);
+        tracker.render_output(renderer, &mut framebuffer, 0, &elements, BACKGROUND)?;
         let region = Rectangle::from_size(buffer_size);
         let mapping = renderer.copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;
         let pixels = renderer.map_texture(&mapping)?;

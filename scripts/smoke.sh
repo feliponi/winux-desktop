@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --example layer_bar || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
@@ -29,10 +29,10 @@ script() { printf '%s\n' "$2" >"${1%.log}.input"; echo "${1%.log}.input"; }
 layout() {
     local line; line=$(grep -o 'layout app_id=.*' "$1" | sed -n "$2p")
     [ -n "$line" ] || { echo "layout line $2 missing"; return 1; }
-    eval "$(grep -oE '\b(x|y|w|h|maximized|focused)=[a-z0-9-]+' <<<"$line")"
+    eval "$(grep -oE '\b(x|y|w|h|maximized|focused|keyboard)=[a-z0-9-]+' <<<"$line")"
 }
 # expect <description> <arithmetic or test expression>
-expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maximized=$maximized"; return 1; fi; }
+expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maximized=$maximized keyboard=$keyboard"; return 1; fi; }
 
 case_foot()      { run "$1" --command foot && has "$1" "window mapped app_id=foot"; }
 case_alacritty() { run "$1" --command alacritty && has "$1" "window mapped app_id=Alacritty"; }
@@ -168,6 +168,58 @@ case_busy_client() {
 case_scale() {
     run "$1" --scale 1.5 --command foot && has "$1" "window mapped app_id=foot" &&
         has "$1" "preferred_scale=1.5"
+}
+
+BAR=target/debug/examples/layer_bar
+
+# A 40 px bar at the top: maximized windows stop at it, its popup opens on a click and closes on a
+# click elsewhere, and that click alone returns the keyboard to the window.
+case_layer() {
+    run "$1" --command "$BAR & exec foot" --input-script "$(script "$1" \
+'800 key alt+shift+m
+1500 state
+1600 move 300 20
+1700 press left
+1750 release left
+2200 screenshot target/smoke/case_layer.ppm
+2300 move 600 500
+2400 press left
+2450 release left
+2900 state')" || return 1
+    has "$1" "work_area=0,40," && layout "$1" 1 &&
+        expect "a maximized window below the bar" '[ $maximized = true ] && [ $y = 40 ]' &&
+        has "$1" "bar: popup shown at 300,40" && has "$1" "bar: popup done" &&
+        has "$1" "bar: keyboard entered bar" && layout "$1" 2 && expect "the keyboard back on foot" '[ $keyboard = true ]'
+}
+
+# The bar goes away: its space is given back.
+case_layer_killed() {
+    run "$1" --command "$BAR & echo \$! >target/smoke/bar.pid; exec foot" --input-script "$(script "$1" \
+'500 key alt+shift+m
+1200 state
+1300 run kill -9 $(cat target/smoke/bar.pid)
+2000 state')" || return 1
+    layout "$1" 1 && expect "a window below the bar" '[ $y = 40 ]' && local h1=$h && layout "$1" 2 &&
+        expect "a window using the whole output" '[ $y = 0 ] && [ $h = $((h1 + 40)) ]'
+}
+
+# The overlay layer stays above the top layer, whichever was created first.
+case_layer_order() {
+    run "$1" --command "$BAR overlay & sleep 0.5; $BAR cover & sleep 0.5; exec foot" \
+        --input-script "$(script "$1" '500 screenshot target/smoke/case_layer_order.ppm')" || return 1
+    local pixel; pixel=$(tail -c +17 target/smoke/case_layer_order.ppm | head -c 3 | od -An -tu1 | xargs)
+    [ "$pixel" = "255 0 0" ] || { echo "expected the red overlay on top, got pixel $pixel"; return 1; }
+}
+
+# The host window shrinks: maximized windows refit, others stay reachable.
+case_host_resize() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'500 key alt+shift+m
+1200 state
+1300 resize-host 800 552
+2200 state')" || return 1
+    layout "$1" 1 && local w1=$w && layout "$1" 2 &&
+        expect "a maximized window that shrank from $w1 to 800x552" '[ $maximized = true ] && [ $w = 800 ] && [ $h = 552 ]'
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

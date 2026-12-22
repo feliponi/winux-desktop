@@ -10,6 +10,7 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::shell::wlr_layer::Layer,
 };
 use winux_wm::Edges;
 
@@ -155,10 +156,18 @@ impl Winux {
         let serial = SERIAL_COUNTER.next_serial();
         let location = pointer.current_location();
 
-        if state == ButtonState::Pressed
-            && !pointer.is_grabbed()
-            && let Some(id) = self.window_under(location)
+        let was_grabbed = pointer.is_grabbed();
+        let pressed = state == ButtonState::Pressed && !was_grabbed;
+        if pressed
+            && let Some((layer, ..)) =
+                self.layer_surface_under([Layer::Overlay, Layer::Top], location)
         {
+            if layer.can_receive_keyboard_focus() {
+                self.clicked_layer = Some(layer);
+                self.sync_layout();
+            }
+        } else if pressed && let Some(id) = self.window_under(location) {
+            self.clicked_layer = None;
             self.stack.focus(id);
             self.sync_layout();
 
@@ -177,6 +186,12 @@ impl Winux {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+        if was_grabbed && !pointer.is_grabbed() && self.popups_grabbed {
+            // A menu was dismissed by this click: the keyboard goes back to the window.
+            self.popups_grabbed = false;
+            self.clicked_layer = None;
+            self.sync_layout();
+        }
     }
 
     fn nearest_corner(&self, id: winux_wm::WindowId, location: Point<f64, Logical>) -> Edges {

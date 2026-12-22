@@ -7,7 +7,7 @@ use smithay::{
         renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
         winit::WinitGraphicsBackend,
     },
-    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    desktop::{LayerSurface, PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::Keycode},
     output::Output,
     reexports::{
@@ -27,7 +27,10 @@ use smithay::{
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
+        shell::{
+            wlr_layer::{Layer, WlrLayerShellState},
+            xdg::XdgShellState,
+        },
         shm::ShmState,
         socket::ListeningSocketSource,
         viewporter::ViewporterState,
@@ -63,11 +66,16 @@ pub struct Winux {
     /// Keys whose press triggered a shortcut; their release is hidden from applications too.
     pub suppressed_keys: Vec<Keycode>,
     pub popups: PopupManager,
+    /// The panel clicked last, if no window was clicked since. It may take the keyboard.
+    pub clicked_layer: Option<LayerSurface>,
+    /// Whether the current pointer grab belongs to a menu.
+    pub popups_grabbed: bool,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
+    pub layer_shell_state: WlrLayerShellState,
     pub _output_manager_state: OutputManagerState,
     pub _fractional_scale_state: FractionalScaleManagerState,
     pub _viewporter_state: ViewporterState,
@@ -116,10 +124,13 @@ impl Winux {
             unmapped: Vec::new(),
             suppressed_keys: Vec::new(),
             popups: PopupManager::default(),
+            clicked_layer: None,
+            popups_grabbed: false,
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
             shm_state: ShmState::new::<Self>(&dh, vec![]),
             dmabuf_state: DmabufState::new(),
+            layer_shell_state: WlrLayerShellState::new::<Self>(&dh),
             _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
             _fractional_scale_state: FractionalScaleManagerState::new::<Self>(&dh),
             _viewporter_state: ViewporterState::new::<Self>(&dh),
@@ -154,10 +165,18 @@ impl Winux {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, location) = self.space.element_under(pos)?;
-        window
-            .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-            .map(|(surface, offset)| (surface, (offset + location).to_f64()))
+        let layer = |levels| {
+            self.layer_surface_under(levels, pos).map(|(_, surface, location)| (surface, location))
+        };
+        let window = || {
+            let (window, location) = self.space.element_under(pos)?;
+            let (surface, offset) =
+                window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)?;
+            Some((surface, (offset + location).to_f64()))
+        };
+        layer([Layer::Overlay, Layer::Top])
+            .or_else(window)
+            .or_else(|| layer([Layer::Bottom, Layer::Background]))
     }
 }
 

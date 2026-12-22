@@ -2,7 +2,7 @@
 
 use smithay::{
     backend::input::InputTime,
-    desktop::Window,
+    desktop::{Window, layer_map_for_output},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::protocol::wl_surface::WlSurface,
@@ -223,11 +223,16 @@ impl Winux {
         }
     }
 
+    /// Recomputes the space that panels leave to windows.
     pub fn update_work_area(&mut self) {
-        let Some(output) = self.space.output_geometry(&self.output) else { return };
-        self.work_area = Rect::new(output.loc.x, output.loc.y, output.size.w, output.size.h);
-        self.stack.set_work_area(self.work_area);
-        self.sync_layout();
+        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let area = Rect::new(zone.loc.x, zone.loc.y, zone.size.w, zone.size.h);
+        if area != self.work_area {
+            tracing::info!("work_area={},{},{},{}", area.x, area.y, area.w, area.h);
+            self.work_area = area;
+            self.stack.set_work_area(area);
+            self.sync_layout();
+        }
     }
 
     /// Makes `space`, window states and keyboard focus match the window stack.
@@ -254,17 +259,27 @@ impl Winux {
             self.space.map_element(managed.window.clone(), (rect.x, rect.y), false);
         }
 
-        let surface = focused
-            .and_then(|id| self.windows.get(&id))
-            .and_then(|managed| managed.window.wl_surface())
-            .map(|surface| surface.into_owned());
+        self.sync_keyboard_focus();
+        self.loop_handle.insert_idle(Self::refresh_pointer_focus);
+        self.queue_redraw();
+    }
+
+    /// Gives the keyboard to the panel that wants it, or else to the focused window.
+    pub fn sync_keyboard_focus(&mut self) {
+        let surface = match self.keyboard_layer() {
+            Some(layer) => Some(layer.wl_surface().clone()),
+            None => self
+                .stack
+                .focused()
+                .and_then(|id| self.windows.get(&id))
+                .and_then(|managed| managed.window.wl_surface())
+                .map(|surface| surface.into_owned()),
+        };
         if let Some(keyboard) = self.seat.get_keyboard()
             && keyboard.current_focus() != surface
         {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
-        self.loop_handle.insert_idle(Self::refresh_pointer_focus);
-        self.queue_redraw();
     }
 
     /// Points the pointer at whatever is under it now, after windows moved without it.

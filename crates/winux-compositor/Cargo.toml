@@ -14,3 +14,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [features]
 # Adds --input-script, which replaces host input with a scripted sequence. For automated tests.
 test-input = []
+
+[dev-dependencies]
+smithay-client-toolkit = { version = "0.21.1", default-features = false, features = ["xkbcommon"] }
+wayland-client = "0.31"

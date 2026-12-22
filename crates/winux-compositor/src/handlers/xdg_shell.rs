@@ -1,8 +1,11 @@
 //! Application windows and their popups.
 
 use smithay::{
-    desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
-    input::pointer::GrabStartData,
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
+        find_popup_root_surface, get_popup_toplevel_coords,
+    },
+    input::pointer::{Focus, GrabStartData},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
         wayland_server::{
@@ -106,10 +109,36 @@ impl XdgShellHandler for Winux {
             state.positioner = positioner;
         });
         self.unconstrain_popup(&surface);
+        self.unconstrain_layer_popup(&surface);
         surface.send_repositioned(token);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
+        let kind = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&kind) else { return };
+        if self.id_for_surface(&root).is_none() && self.layer_for_surface(&root).is_none() {
+            return;
+        }
+        let seat = self.seat.clone();
+        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else { return };
+        let (Some(keyboard), Some(pointer)) = (seat.get_keyboard(), seat.get_pointer()) else {
+            return;
+        };
+        // Another grab, such as a window drag, must not be replaced by an unrelated menu.
+        let previous = grab.previous_serial().unwrap_or(serial);
+        let foreign_keyboard =
+            keyboard.is_grabbed() && !keyboard.has_grab(serial) && !keyboard.has_grab(previous);
+        let foreign_pointer =
+            pointer.is_grabbed() && !pointer.has_grab(serial) && !pointer.has_grab(previous);
+        if foreign_keyboard || foreign_pointer {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
+        }
+        keyboard.set_focus(self, grab.current_grab(), serial);
+        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        self.popups_grabbed = true;
+    }
 }
 
 impl Winux {

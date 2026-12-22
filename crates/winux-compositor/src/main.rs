@@ -1,0 +1,64 @@
+//! Winux compositor. Phase 1 runs nested inside a window of another desktop session.
+
+mod cli;
+mod handlers;
+mod input;
+mod state;
+mod winit;
+
+use smithay::reexports::{
+    calloop::{
+        EventLoop,
+        timer::{TimeoutAction, Timer},
+    },
+    wayland_server::Display,
+};
+
+use crate::state::Winux;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+
+    let args = match cli::parse(std::env::args().skip(1)) {
+        Ok(args) => args,
+        Err(message) => {
+            eprintln!("winux-compositor: {message}");
+            eprintln!(
+                "usage: winux-compositor [--command <program>] [--exit-after <seconds>] \
+                 [--scale <0.5-4>] [--no-xwayland]"
+            );
+            std::process::exit(2);
+        }
+    };
+
+    let mut event_loop: EventLoop<'static, Winux> = EventLoop::try_new()?;
+    let display: Display<Winux> = Display::new()?;
+    let mut state = winit::init(&event_loop, display, &args)?;
+
+    if let Some(after) = args.exit_after {
+        event_loop.handle().insert_source(
+            Timer::from_duration(after),
+            |_, _, state: &mut Winux| {
+                state.loop_signal.stop();
+                TimeoutAction::Drop
+            },
+        )?;
+    }
+    if let Some(command) = &args.command {
+        state.spawn(command);
+    }
+
+    event_loop.run(None, &mut state, |state| {
+        state.space.refresh();
+        state.popups.cleanup();
+        if let Err(err) = state.display_handle.flush_clients() {
+            tracing::warn!(%err, "could not flush clients");
+        }
+    })?;
+    Ok(())
+}

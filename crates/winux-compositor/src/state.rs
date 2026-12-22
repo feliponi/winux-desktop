@@ -1,0 +1,157 @@
+//! Compositor state and client connection setup.
+
+use std::{ffi::OsString, process::Command, sync::Arc, time::Instant};
+
+use smithay::{
+    backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
+    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    input::{Seat, SeatState},
+    output::Output,
+    reexports::{
+        calloop::{
+            EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic,
+        },
+        wayland_server::{
+            Display, DisplayHandle,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+        },
+    },
+    utils::{Logical, Point},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        dmabuf::DmabufState,
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState,
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+pub struct Winux {
+    pub start_time: Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    #[expect(dead_code, reason = "used by timers and XWayland in later tasks")]
+    pub loop_handle: LoopHandle<'static, Winux>,
+    pub loop_signal: LoopSignal,
+
+    pub backend: WinitGraphicsBackend<GlesRenderer>,
+    pub output: Output,
+
+    pub space: Space<Window>,
+    /// Windows whose application has not drawn anything yet.
+    pub unmapped: Vec<Window>,
+    pub popups: PopupManager,
+
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    pub dmabuf_state: DmabufState,
+    pub _output_manager_state: OutputManagerState,
+    pub data_device_state: DataDeviceState,
+    pub seat_state: SeatState<Winux>,
+    pub seat: Seat<Winux>,
+}
+
+impl Winux {
+    pub fn new(
+        event_loop: &EventLoop<'static, Self>,
+        display: Display<Self>,
+        backend: WinitGraphicsBackend<GlesRenderer>,
+        output: Output,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let dh = display.handle();
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&dh, "winux");
+        seat.add_keyboard(Default::default(), 400, 30)?;
+        seat.add_pointer();
+
+        let mut space = Space::default();
+        space.map_output(&output, (0, 0));
+
+        Ok(Self {
+            start_time: Instant::now(),
+            socket_name: listen(display, event_loop)?,
+            loop_handle: event_loop.handle(),
+            loop_signal: event_loop.get_signal(),
+            backend,
+            output,
+            space,
+            unmapped: Vec::new(),
+            popups: PopupManager::default(),
+            compositor_state: CompositorState::new::<Self>(&dh),
+            xdg_shell_state: XdgShellState::new::<Self>(&dh),
+            shm_state: ShmState::new::<Self>(&dh, vec![]),
+            dmabuf_state: DmabufState::new(),
+            _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
+            data_device_state: DataDeviceState::new::<Self>(&dh),
+            seat_state,
+            seat,
+            display_handle: dh,
+        })
+    }
+
+    /// Starts a program inside this session. Only the child sees our socket: changing the
+    /// compositor's own environment would affect its connection to the host desktop.
+    pub fn spawn(&self, command: &str) {
+        let result = Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec {command}"))
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env_remove("DISPLAY")
+            .spawn();
+        match result {
+            // Collect the exit status so finished programs do not remain as zombies.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(err) => tracing::error!(%err, command, "could not start program"),
+        }
+    }
+
+    pub fn surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, location) = self.space.element_under(pos)?;
+        window
+            .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+            .map(|(surface, offset)| (surface, (offset + location).to_f64()))
+    }
+}
+
+/// Opens the client socket and dispatches client requests from the event loop.
+fn listen(
+    display: Display<Winux>,
+    event_loop: &EventLoop<'static, Winux>,
+) -> Result<OsString, Box<dyn std::error::Error>> {
+    let socket = ListeningSocketSource::new_auto()?;
+    let name = socket.socket_name().to_os_string();
+
+    event_loop.handle().insert_source(socket, |stream, _, state| {
+        if let Err(err) =
+            state.display_handle.insert_client(stream, Arc::new(ClientState::default()))
+        {
+            tracing::warn!(%err, "could not accept client");
+        }
+    })?;
+    event_loop.handle().insert_source(
+        Generic::new(display, Interest::READ, Mode::Level),
+        |_, display, state| {
+            // SAFETY: the display lives as long as the event source and is never dropped here.
+            unsafe { display.get_mut().dispatch_clients(state)? };
+            Ok(PostAction::Continue)
+        },
+    )?;
+    Ok(name)
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

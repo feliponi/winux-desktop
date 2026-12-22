@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies.smithay]
+git = "https://github.com/Smithay/smithay.git"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
+default-features = false
+
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# Mostly generic code that is compiled into our crates anyway; keep its own build cheap.
+[profile.dev.package.smithay]
+opt-level = 1
+debug = false

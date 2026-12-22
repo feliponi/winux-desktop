@@ -1,0 +1,11 @@
+[package]
+name = "winux-compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+smithay = { workspace = true, features = ["backend_winit", "wayland_frontend", "desktop", "xwayland"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

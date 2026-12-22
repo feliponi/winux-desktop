@@ -31,12 +31,15 @@ The taskbar compiles and appears, with icons, the active marker and the clock. U
 | `case_taskbar_click` | **Fails**: the window is not seen minimized and then restored as expected |
 | `case_taskbar_menu` | **Fails**: a right click showed no menu in the screenshot, and the window was not closed |
 
-The causes are not known yet. Click positions in the tests are calculated by hand, so the tests may be
+Probable cause, not proven: right after starting, the shell learns of open windows only 2 to 3.5 s
+late, so a click on a running program starts it again. This is while about 100 icons arrive, each as a
+message that redraws everything. Try delivering icons in batches, and drawing less per message
+(`redraw_scope`). Then check whether the tests still fail. Click positions in the tests are calculated by hand, so the tests may be
 wrong too. The other session tests have not been run since the shell was added.
 
 Next:
 
-1. Find out why the two tests fail; logs and screenshots are in `target/smoke/`.
+1. Fix the slow start described above and see whether the two tests pass; logs and screenshots are in `target/smoke/`.
 2. Run `scripts/check.sh` and the whole `scripts/smoke.sh`, then commit and go on with step 7.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`

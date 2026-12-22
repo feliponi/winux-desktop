@@ -33,6 +33,8 @@ enum Command {
     Screenshot(String),
     /// Resizes the host window, as a user would by dragging its border.
     ResizeHost(u32, u32),
+    /// Switches to another host window.
+    UnfocusHost,
 }
 
 pub fn parse(text: &str) -> Result<Vec<Step>, String> {
@@ -62,6 +64,7 @@ fn parse_line(line: &str) -> Option<Step> {
         "key" => Command::Tap(keys(argument)?),
         "run" => Command::Run(argument.into()),
         "state" => Command::State,
+        "unfocus-host" => Command::UnfocusHost,
         "resize-host" => {
             let (w, h) = argument.split_once(' ')?;
             Command::ResizeHost(w.parse().ok()?, h.parse().ok()?)
@@ -131,6 +134,7 @@ impl Winux {
             }
             Command::Run(command) => self.spawn(&command),
             Command::State => self.log_layout(),
+            Command::UnfocusHost => self.host_focus_lost(),
             Command::ResizeHost(w, h) => {
                 let size = smithay::reexports::winit::dpi::PhysicalSize::new(w, h);
                 // Wayland applies the size at once and sends no event for it.

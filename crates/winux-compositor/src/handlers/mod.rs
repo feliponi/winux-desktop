@@ -65,7 +65,7 @@ impl SelectionHandler for Winux {
         source: Option<SelectionSource>,
         _seat: Seat<Self>,
     ) {
-        if let Some(xwm) = self.xwm.as_mut()
+        if let Some(xwm) = self.running_xwm()
             && let Err(err) = xwm.new_selection(target, source.map(|source| source.mime_types()))
         {
             tracing::warn!(%err, "could not offer the clipboard to X11 applications");
@@ -80,7 +80,7 @@ impl SelectionHandler for Winux {
         _seat: Seat<Self>,
         _user_data: &(),
     ) {
-        if let Some(xwm) = self.xwm.as_mut()
+        if let Some(xwm) = self.running_xwm()
             && let Err(err) = xwm.send_selection(target, mime_type, fd)
         {
             tracing::warn!(%err, "could not read the clipboard of an X11 application");

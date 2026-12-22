@@ -52,7 +52,7 @@ For comparison, `gnome-shell` used 205 MiB PSS at the same moment, but it runs t
 | Falkon | Qt, Wayland | Page, maximize, close |
 | Alacritty, a Tk program | X11 | Input, menus, move, resize, maximize, clipboard both ways |
 
-Input came from scripts. **Nobody has judged by hand how moving, resizing or typing feels.**
+Input came from scripts. The project author also tried the session by hand and judged it very good.
 Hardware display output, several monitors and touchpads belong to Phase 1b and later.
 
 ## Known gaps
@@ -61,6 +61,10 @@ Hardware display output, several monitors and touchpads belong to Phase 1b and l
 - Clicking outside a menu closes it but does not reach the window below. Windows passes the click on.
 - No middle-click paste, drag icons, input methods or title bars drawn by the compositor. Applications
   draw their own title bars.
+- Fullscreen requests are ignored, so F11 and fullscreen video do nothing. X11 applications cannot
+  bring themselves to the front.
+- X11 applications that change their title or colors a thousand times a second make the session
+  sluggish. An X11 application can also take over a drag that began in another window.
 - The cursor always has the host's default shape.
 - The GitHub workflow has not run yet; there is no remote repository.
 
@@ -70,7 +74,7 @@ Hardware display output, several monitors and touchpads belong to Phase 1b and l
 
 ```
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 PASS case_alacritty
 PASS case_busy_client
@@ -81,15 +85,19 @@ PASS case_drag_unmaximizes
 PASS case_focus_next
 PASS case_foot
 PASS case_host_resize
+PASS case_host_unfocus
 PASS case_idle
 PASS case_idle_client
 PASS case_killed_mid_drag
 PASS case_layer
+PASS case_layer_closes_menu
 PASS case_layer_killed
+PASS case_layer_new_window
 PASS case_layer_order
 PASS case_maximize_keys
 PASS case_minimize_restore_close
 PASS case_quit_key
+PASS case_resize_top
 PASS case_scale
 PASS case_x11
 PASS case_x11_clipboard

@@ -10,18 +10,22 @@ pub struct Rect {
     pub h: i32,
 }
 
+/// How much of a window must stay on screen to be grabbed with the pointer.
+pub(crate) const REACHABLE_WIDTH: i32 = 64;
+pub(crate) const TITLE_BAR: i32 = 32;
+
 impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Self { x, y, w, h }
     }
 
-    /// Moves the rectangle so that enough of it stays inside `area` to be grabbed with the
-    /// pointer: 64 px of its width, and the top 32 px where the title bar is.
+    /// Moves the rectangle so that enough of it stays inside `area` to be grabbed with the pointer.
     pub fn keep_reachable(self, area: Rect) -> Rect {
-        const WIDTH: i32 = 64;
-        const TITLE_BAR: i32 = 32;
         // `max` last on each axis: when the area is too small for both limits, prefer top left.
-        let x = self.x.min(area.x + area.w - WIDTH).max(area.x + WIDTH - self.w.max(WIDTH));
+        let x = self
+            .x
+            .min(area.x + area.w - REACHABLE_WIDTH)
+            .max(area.x + REACHABLE_WIDTH - self.w.max(REACHABLE_WIDTH));
         let y = self.y.min(area.y + area.h - TITLE_BAR).max(area.y);
         Rect { x, y, ..self }
     }

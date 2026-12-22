@@ -172,6 +172,7 @@ impl Winux {
             window.geometry().size.into()
         };
         self.stack.add(id, size);
+        self.clicked_layer = None;
         let managed = Managed { window, app_id, size_request: None, resize: None, resizing: false };
         self.windows.insert(id, managed);
         if maximize {

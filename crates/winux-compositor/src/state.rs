@@ -80,7 +80,7 @@ pub struct Winux {
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
     pub xwayland_shell_state: XWaylandShellState,
-    /// Present while Xwayland is running.
+    /// Kept after Xwayland stops; see `running_xwm`.
     pub xwm: Option<X11Wm>,
     pub x11_display: Option<u32>,
     pub startup_command: Option<String>,

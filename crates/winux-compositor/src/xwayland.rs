@@ -65,9 +65,14 @@ impl Winux {
 
     fn xwayland_unavailable(&mut self, reason: &str) {
         tracing::warn!("xwayland unavailable: {reason}");
-        self.xwm = None;
+        // `xwm` stays: requests that the dead server had already sent may still ask for it.
         self.x11_display = None;
         self.run_startup_command();
+    }
+
+    /// The X11 window manager, while Xwayland is running.
+    pub fn running_xwm(&mut self) -> Option<&mut X11Wm> {
+        self.xwm.as_mut().filter(|_| self.x11_display.is_some())
     }
 
     fn id_for_x11(&self, surface: &X11Surface) -> Option<WindowId> {
@@ -79,9 +84,9 @@ impl Winux {
 
     /// Tells the X server the stacking order; it decides by it which window gets a click.
     pub fn sync_x11_stacking(&mut self) {
-        let Some(xwm) = self.xwm.as_mut() else { return };
         let order: Vec<X11Surface> =
             self.space.elements().filter_map(|window| window.x11_surface().cloned()).collect();
+        let Some(xwm) = self.running_xwm() else { return };
         if let Err(err) = xwm.update_stacking_order_upwards(order.iter()) {
             tracing::warn!(%err, "could not update X11 stacking order");
         }
@@ -96,7 +101,7 @@ impl XWaylandShellHandler for Winux {
 
 impl XwmHandler for Winux {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
-        self.xwm.as_mut().expect("X11 events only arrive while the window manager exists")
+        self.xwm.as_mut().expect("set before Xwayland can send anything, and never cleared")
     }
 
     fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
@@ -210,6 +215,7 @@ impl XwmHandler for Winux {
 
     fn unminimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(id) = self.id_for_x11(&surface) {
+            self.clicked_layer = None;
             self.stack.focus(id);
             self.sync_layout();
         }

@@ -6,6 +6,7 @@ use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
         egl::EGLDevice,
+        input::{InputTime, KeyState},
         renderer::{ImportDma, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
@@ -57,7 +58,11 @@ pub fn init(
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.redraw(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
-        WinitEvent::Focus(_) => {}
+        // Tests run side by side and take the focus from each other.
+        #[cfg(feature = "test-input")]
+        WinitEvent::Focus(_) if state.scripted => {}
+        WinitEvent::Focus(false) => state.host_focus_lost(),
+        WinitEvent::Focus(true) => {}
     })?;
     Ok(state)
 }
@@ -72,6 +77,14 @@ impl Winux {
         layer_map_for_output(&self.output).arrange();
         self.update_work_area();
         self.queue_redraw();
+    }
+
+    /// Lets go of every key: the host does not tell us when they are released.
+    pub fn host_focus_lost(&mut self) {
+        let pressed = self.seat.get_keyboard().map(|keyboard| keyboard.pressed_keys());
+        for key in pressed.into_iter().flatten() {
+            self.on_key(key, KeyState::Released, InputTime::now());
+        }
     }
 
     /// Lets GPU applications share buffers with us instead of copying them.

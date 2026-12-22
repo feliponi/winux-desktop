@@ -1,4 +1,7 @@
-use crate::{Edges, Rect};
+use crate::{
+    Edges, Rect,
+    geometry::{REACHABLE_WIDTH, TITLE_BAR},
+};
 
 /// Resizes `start` by a pointer movement of `delta`. The sides not in `edges` never move, also
 /// when a size limit is reached. If the limits contradict each other, the minimum wins.
@@ -31,9 +34,54 @@ fn resize_axis(
     (if near { position + length - new } else { position }, new)
 }
 
+/// Limits a resize movement so that the window can still be grabbed afterwards: its title bar stays
+/// inside `area` and it cannot be made to disappear past a side.
+pub fn limit_resize(start: Rect, edges: Edges, delta: (i32, i32), area: Rect) -> (i32, i32) {
+    // A window that is out of reach already may stay where it is, but not get worse.
+    let (mut dx, mut dy) = delta;
+    if edges.left {
+        dx = dx.min((area.x + area.w - REACHABLE_WIDTH - start.x).max(0));
+    } else if edges.right {
+        dx = dx.max((area.x + REACHABLE_WIDTH - start.x - start.w).min(0));
+    }
+    if edges.top {
+        let lowest = (area.y + area.h - TITLE_BAR - start.y).max(0);
+        dy = dy.min(lowest).max((area.y - start.y).min(0));
+    }
+    (dx, dy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const AREA: Rect = Rect::new(0, 40, 1000, 700);
+
+    #[test]
+    fn top_edge_stays_inside_the_area() {
+        assert_eq!(limit_resize(START, edges("t"), (0, -90), AREA), (0, -60));
+        assert_eq!(limit_resize(START, edges("tl"), (-300, -90), AREA), (-300, -60));
+        assert_eq!(limit_resize(START, edges("t"), (0, 900), AREA), (0, 608));
+    }
+
+    #[test]
+    fn narrowing_a_window_past_the_side_leaves_a_part_to_grab() {
+        let left = Rect::new(-300, 100, 400, 300);
+        assert_eq!(limit_resize(left, edges("r"), (-200, 0), AREA), (-36, 0));
+        let right = Rect::new(900, 100, 400, 300);
+        assert_eq!(limit_resize(right, edges("l"), (90, 0), AREA), (36, 0));
+    }
+
+    #[test]
+    fn a_window_already_out_of_reach_does_not_jump() {
+        let above = Rect::new(-380, 10, 400, 300);
+        assert_eq!(limit_resize(above, edges("tr"), (0, 0), AREA), (0, 0));
+    }
+
+    #[test]
+    fn free_edges_are_not_limited() {
+        assert_eq!(limit_resize(START, edges("br"), (50, 900), AREA), (50, 900));
+    }
 
     const START: Rect = Rect::new(100, 100, 400, 300);
     const MIN: (i32, i32) = (200, 100);

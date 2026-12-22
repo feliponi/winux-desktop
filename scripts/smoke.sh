@@ -192,6 +192,64 @@ case_layer() {
         has "$1" "bar: keyboard entered bar" && layout "$1" 2 && expect "the keyboard back on foot" '[ $keyboard = true ]'
 }
 
+# A panel closes its own menu, as Start does after launching something: the window can be typed in.
+case_layer_closes_menu() {
+    run "$1" --command "$BAR & exec foot" --input-script "$(script "$1" \
+'800 move 300 20
+900 press left
+950 release left
+1500 key c
+2000 state')" || return 1
+    has "$1" "bar: popup closed by key" && layout "$1" 1 && expect "the keyboard back on foot" '[ $keyboard = true ]'
+}
+
+# A clicked panel gives the keyboard up when another window is opened or chosen.
+case_layer_new_window() {
+    run "$1" --command "$BAR & exec foot" --input-script "$(script "$1" \
+'800 move 300 20
+900 press right
+950 release right
+1200 state
+1300 run foot --app-id=second
+2200 state
+2300 press right
+2350 release right
+2600 key alt+shift+j
+2900 state')" || return 1
+    layout "$1" 1 && expect "the keyboard on the bar" '[ $keyboard = false ]' &&
+        layout "$1" 3 && expect "the keyboard on the new window" '[ $focused = true ] && [ $keyboard = true ]' &&
+        layout "$1" 5 && expect "the keyboard on the chosen window" '[ $focused = true ] && [ $keyboard = true ]'
+}
+
+# Alt+Tab on the host: Alt is released while another program has the keyboard.
+case_host_unfocus() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'500 down alt
+600 unfocus-host
+700 move 200 100
+800 press left
+900 move 400 300
+1000 release left
+1300 state')" || return 1
+    layout "$1" 1 && expect "a plain drag not to move the window" '[ $x = 0 ] && [ $y = 0 ]'
+}
+
+# Resizing upwards stops at the top of the screen, so the title bar stays in reach.
+case_resize_top() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'500 down alt
+600 move 200 100
+700 press left
+800 move 200 150
+900 release left
+1000 press right
+1100 move 200 5
+1200 release right
+1300 up alt
+1800 state')" || return 1
+    layout "$1" 1 && expect "the top edge on screen" '[ $y -ge 0 ] && [ $y -le 20 ]'
+}
+
 # The bar goes away: its space is given back.
 case_layer_killed() {
     run "$1" --command "$BAR & echo \$! >target/smoke/bar.pid; exec foot" --input-script "$(script "$1" \
@@ -211,7 +269,7 @@ case_layer_order() {
     [ "$pixel" = "255 0 0" ] || { echo "expected the red overlay on top, got pixel $pixel"; return 1; }
 }
 
-# The host window shrinks: maximized windows refit, others stay reachable.
+# The host window shrinks: maximized windows refit, others stay reachable (unit tested in winux-wm).
 case_host_resize() {
     run "$1" --command foot --input-script "$(script "$1" \
 '500 key alt+shift+m

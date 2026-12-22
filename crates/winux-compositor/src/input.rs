@@ -134,8 +134,14 @@ impl Winux {
                     self.stack.minimize(id);
                 }
             }
-            Action::Unminimize => drop(self.stack.unminimize_last()),
-            Action::FocusNext => drop(self.stack.focus_next()),
+            Action::Unminimize => {
+                self.clicked_layer = None;
+                self.stack.unminimize_last();
+            }
+            Action::FocusNext => {
+                self.clicked_layer = None;
+                self.stack.focus_next();
+            }
         }
         self.sync_layout();
     }

@@ -2,7 +2,7 @@
 
 use smithay::{
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
         find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::pointer::{Focus, GrabStartData},
@@ -113,6 +113,11 @@ impl XdgShellHandler for Winux {
         surface.send_repositioned(token);
     }
 
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        // The popup is still registered at this point.
+        self.loop_handle.insert_idle(Self::menu_closed);
+    }
+
     fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
         let kind = PopupKind::Xdg(surface);
         let Ok(root) = find_popup_root_surface(&kind) else { return };
@@ -146,6 +151,19 @@ impl XdgShellHandler for Winux {
 }
 
 impl Winux {
+    /// When a panel closes the last of its menus, the keyboard goes back to the window.
+    fn menu_closed(&mut self) {
+        self.popups.cleanup();
+        let open = self.clicked_layer.as_ref().is_some_and(|layer| {
+            PopupManager::popups_for_surface(layer.wl_surface()).next().is_some()
+        });
+        if self.popups_grabbed && !open {
+            self.popups_grabbed = false;
+            self.clicked_layer = None;
+            self.sync_layout();
+        }
+    }
+
     fn maximize_requested(&mut self, surface: &ToplevelSurface, maximize: bool) {
         if let Some(id) = self.id_for_surface(surface.wl_surface()) {
             if self.stack.is_maximized(id) != maximize {

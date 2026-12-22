@@ -1,4 +1,5 @@
-//! Test client: a 40 px bar at the top of the screen. Clicking it opens a popup with a grab.
+//! Test client: a 40 px bar at the top of the screen. A left click opens a popup with a grab, which
+//! the key `c` closes. Other buttons only give the bar the keyboard.
 //! Prints what happens so that automated tests can check it.
 //!
 //! With the argument `overlay` or `cover` the bar is red on the overlay layer, or blue on the top
@@ -14,7 +15,7 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{BTN_LEFT, PointerEvent, PointerEventKind, PointerHandler},
     },
     shell::{
         WaylandSurface,
@@ -186,7 +187,7 @@ impl PointerHandler for Bar {
         events: &[PointerEvent],
     ) {
         for event in events {
-            if let PointerEventKind::Press { serial, .. } = event.kind
+            if let PointerEventKind::Press { serial, button: BTN_LEFT, .. } = event.kind
                 && event.surface == *self.layer.wl_surface()
                 && self.popup.is_none()
             {
@@ -226,8 +227,11 @@ impl KeyboardHandler for Bar {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        if event.keysym == Keysym::c && self.popup.take().is_some() {
+            println!("bar: popup closed by key");
+        }
     }
     fn repeat_key(
         &mut self,

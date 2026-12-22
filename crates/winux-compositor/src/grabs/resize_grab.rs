@@ -3,7 +3,7 @@ use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Serial},
 };
-use winux_wm::{Edges, Rect, WindowId, resize};
+use winux_wm::{Edges, Rect, WindowId, limit_resize, resize};
 
 use super::forward_other_events;
 use crate::state::Winux;
@@ -50,7 +50,8 @@ impl PointerGrab<Winux> for ResizeGrab {
         };
         let delta = (event.location - self.start_data.location).to_i32_round::<i32>();
         let (min, max) = managed.size_limits();
-        let rect = resize(self.start, self.edges, (delta.x, delta.y), min, Some(max));
+        let delta = limit_resize(self.start, self.edges, delta.into(), data.work_area);
+        let rect = resize(self.start, self.edges, delta, min, Some(max));
         data.request_geometry(self.id, rect);
     }
 

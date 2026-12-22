@@ -10,11 +10,20 @@ pub struct Args {
     pub exit_after: Option<Duration>,
     pub scale: f64,
     pub xwayland: bool,
+    #[cfg(feature = "test-input")]
+    pub input_script: Option<std::path::PathBuf>,
 }
 
 impl Default for Args {
     fn default() -> Self {
-        Self { command: None, exit_after: None, scale: 1.0, xwayland: true }
+        Self {
+            command: None,
+            exit_after: None,
+            scale: 1.0,
+            xwayland: true,
+            #[cfg(feature = "test-input")]
+            input_script: None,
+        }
     }
 }
 
@@ -38,6 +47,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                     .filter(|scale| (0.5..=4.0).contains(scale))
                     .ok_or("--scale needs a number from 0.5 to 4")?;
             }
+            #[cfg(feature = "test-input")]
+            "--input-script" => parsed.input_script = Some(value()?.into()),
             "--no-xwayland" => parsed.xwayland = false,
             _ => return Err(format!("unknown option {option}")),
         }
@@ -75,6 +86,7 @@ mod tests {
                 exit_after: Some(Duration::from_secs(8)),
                 scale: 1.5,
                 xwayland: false,
+                ..Args::default()
             })
         );
     }

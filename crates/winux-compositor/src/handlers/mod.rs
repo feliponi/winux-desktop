@@ -1,5 +1,5 @@
-mod compositor;
-mod xdg_shell;
+pub mod compositor;
+pub mod xdg_shell;
 
 use crate::state::Winux;
 

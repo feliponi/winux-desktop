@@ -6,18 +6,147 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-export RUST_LOG=${RUST_LOG:-info} NO_COLOR=1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input || exit 1
+export NO_COLOR=1
 
 # run <log> <args...>: runs the compositor for 8 s; fails unless it exits cleanly.
 run() { local log=$1; shift; timeout -k 2 20 "$BIN" --exit-after 8 "$@" >"$log" 2>&1; }
 has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 
+# script <log> <lines>: writes an input script beside the log and prints its path.
+# Times are milliseconds after the first window appears.
+script() { printf '%s\n' "$2" >"${1%.log}.input"; echo "${1%.log}.input"; }
+# layout <log> <n>: sets x y w h maximized from the nth "layout" line.
+layout() {
+    local line; line=$(grep -o 'layout app_id=.*' "$1" | sed -n "$2p")
+    [ -n "$line" ] || { echo "layout line $2 missing"; return 1; }
+    eval "$(grep -oE '\b(x|y|w|h|maximized|focused)=[a-z0-9-]+' <<<"$line")"
+}
+# expect <description> <arithmetic or test expression>
+expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maximized=$maximized"; return 1; fi; }
+
 case_foot()      { run "$1" --command foot && has "$1" "window mapped app_id=foot"; }
 case_alacritty() { run "$1" --command alacritty && has "$1" "window mapped app_id=Alacritty"; }
 
+case_client_killed() {
+    run "$1" --command 'echo $$ >target/smoke/killed.pid; exec foot' \
+        --input-script "$(script "$1" '1000 run kill -9 $(cat target/smoke/killed.pid)')" &&
+        has "$1" "window closed app_id=foot"
+}
+
+case_killed_mid_drag() {
+    run "$1" --command 'echo $$ >target/smoke/drag.pid; exec foot' --input-script "$(script "$1" \
+'500 down alt
+600 move 100 100
+700 press left
+800 move 150 150
+900 run kill -9 $(cat target/smoke/drag.pid)
+1400 move 200 200
+1500 release left
+1600 up alt
+1700 run foot --app-id=second')" &&
+        has "$1" "window closed app_id=foot" && has "$1" "window mapped app_id=second"
+}
+
+case_drag_moves() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'400 state
+500 down alt
+600 move 100 100
+700 press left
+800 move 200 180
+900 move 300 250
+1000 release left
+1100 up alt
+1500 state')" || return 1
+    layout "$1" 1 && local x0=$x y0=$y w0=$w h0=$h && layout "$1" 2 &&
+        expect "a move by 200,150" '[ $x = $((x0 + 200)) ] && [ $y = $((y0 + 150)) ]' &&
+        expect "an unchanged size" '[ $w = $w0 ] && [ $h = $h0 ]'
+}
+
+# Grows from the bottom right, then shrinks far past the minimum from the top left.
+case_drag_resizes() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'400 state
+500 down alt
+600 move 500 400
+700 press right
+800 move 600 460
+900 release right
+1500 state
+1600 move 20 20
+1700 press right
+1800 move 1100 700
+1900 release right
+2000 up alt
+2800 state')" || return 1
+    layout "$1" 1 && local w0=$w h0=$h && layout "$1" 2 &&
+        expect "growth of about 100x60" '[ $((w - w0)) -ge 80 ] && [ $((w - w0)) -le 100 ] && [ $((h - h0)) -ge 30 ]' &&
+        local right=$((x + w)) bottom=$((y + h)) w1=$w && layout "$1" 3 &&
+        expect "a smaller window" '[ $w -lt $w1 ] && [ $w -gt 0 ]' &&
+        expect "right and bottom edges to stay at $right,$bottom" '[ $((x + w)) = $right ] && [ $((y + h)) = $bottom ]'
+}
+
+case_maximize_keys() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'400 state
+500 key alt+shift+m
+1200 state
+1300 key alt+shift+m
+2000 state')" || return 1
+    layout "$1" 1 && local w0=$w h0=$h x0=$x && layout "$1" 2 &&
+        expect "a maximized window" '[ $maximized = true ] && [ $x = 0 ] && [ $w -gt $w0 ]' && layout "$1" 3 &&
+        expect "the original geometry" '[ $maximized = false ] && [ $w = $w0 ] && [ $h = $h0 ] && [ $x = $x0 ]'
+}
+
+# Dragging a maximized window restores it under the pointer.
+case_drag_unmaximizes() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'400 state
+500 key alt+shift+m
+1100 down alt
+1200 move 600 10
+1300 press left
+1400 move 620 110
+1500 release left
+1600 up alt
+2200 state')" || return 1
+    layout "$1" 1 && local w0=$w && layout "$1" 2 &&
+        expect "a restored window under the pointer" '[ $maximized = false ] && [ $w = $w0 ] && [ $x -lt 620 ] && [ $((x + w)) -gt 620 ]'
+}
+
+case_minimize_restore_close() {
+    run "$1" --command foot --input-script "$(script "$1" \
+'500 key alt+shift+n
+900 state
+1000 key alt+shift+u
+1400 state
+1500 key alt+shift+q')" || return 1
+    has "$1" "layout empty" && layout "$1" 1 && has "$1" "window closed app_id=foot"
+}
+
+case_focus_next() {
+    run "$1" --command 'foot --app-id=one' --input-script "$(script "$1" \
+'200 run foot --app-id=two
+2500 state
+2600 key alt+shift+j
+3000 state')" || return 1
+    has "$1" "layout app_id=two x=32 y=32" &&
+        grep -o 'layout app_id=[a-z]*.*focused=true' "$1" | grep -o 'app_id=[a-z]*' | paste -sd' ' | grep -qx 'app_id=two app_id=one' || { echo "wrong focus order"; return 1; }
+}
+
+case_quit_key() {
+    run "$1" --command foot --exit-after 15 --input-script "$(script "$1" '500 key alt+shift+e')" &&
+        has "$1" "quit requested"
+}
+
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi
+# At most four at a time: more would make timing unreliable on small machines.
 pids=()
-for c in "${cases[@]}"; do "$c" "$LOGS/$c.log" >"$LOGS/$c.out" 2>&1 & pids+=($!); done
+for c in "${cases[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-4}" ]; do wait -n 2>/dev/null; done
+    "$c" "$LOGS/$c.log" >"$LOGS/$c.out" 2>&1 & pids+=($!)
+done
 failed=0
 for i in "${!cases[@]}"; do
     if wait "${pids[$i]}"; then echo "PASS ${cases[$i]}"

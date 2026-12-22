@@ -1,96 +1,45 @@
-//! Translates host input events into Wayland input.
+//! Translates host input events into Wayland input, shortcuts and window drags.
 
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
-        keyboard::FilterResult,
-        pointer::{AxisFrame, ButtonEvent, MotionEvent},
+        keyboard::{FilterResult, Keycode, Keysym},
+        pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::SERIAL_COUNTER,
+    utils::{Logical, Point, SERIAL_COUNTER},
+};
+use winux_wm::Edges;
+
+use crate::{
+    keybindings::{Action, Mods, action_for},
+    state::Winux,
 };
 
-use crate::state::Winux;
+// Button codes from linux/input-event-codes.h.
+pub const BTN_LEFT: u32 = 0x110;
+pub const BTN_RIGHT: u32 = 0x111;
 
 impl Winux {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        #[cfg(feature = "test-input")]
+        if self.scripted {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
-                let serial = SERIAL_COUNTER.next_serial();
-                let time = Event::time(&event);
-
-                self.seat.get_keyboard().unwrap().input::<(), _>(
-                    self,
-                    event.key_code(),
-                    event.state(),
-                    serial,
-                    time,
-                    |_, _, _| FilterResult::Forward,
-                );
+                self.on_key(event.key_code(), event.state(), event.time());
             }
-            InputEvent::PointerMotion { .. } => {}
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let output = self.space.outputs().next().unwrap();
-
-                let output_geo = self.space.output_geometry(output).unwrap();
-
-                let pos = event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
-
-                let serial = SERIAL_COUNTER.next_serial();
-
-                let pointer = self.seat.get_pointer().unwrap();
-
-                let under = self.surface_under(pos);
-
-                pointer.motion(
-                    self,
-                    under,
-                    &MotionEvent { location: pos, serial, time: event.time() },
-                );
-                pointer.frame(self);
+                if let Some(output) = self.space.output_geometry(&self.output) {
+                    let pos = event.position_transformed(output.size) + output.loc.to_f64();
+                    self.on_pointer_motion(pos, event.time());
+                }
             }
             InputEvent::PointerButton { event, .. } => {
-                let pointer = self.seat.get_pointer().unwrap();
-                let keyboard = self.seat.get_keyboard().unwrap();
-
-                let serial = SERIAL_COUNTER.next_serial();
-
-                let button = event.button_code();
-
-                let button_state = event.state();
-
-                if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if let Some((window, _loc)) = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .map(|(w, l)| (w.clone(), l))
-                    {
-                        self.space.raise_element(&window, true);
-                        keyboard.set_focus(
-                            self,
-                            Some(window.toplevel().unwrap().wl_surface().clone()),
-                            serial,
-                        );
-                        self.space.elements().for_each(|window| {
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                    } else {
-                        self.space.elements().for_each(|window| {
-                            window.set_activated(false);
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                        keyboard.set_focus(self, Option::<WlSurface>::None, serial);
-                    }
-                };
-
-                pointer.button(
-                    self,
-                    &ButtonEvent { button, state: button_state, serial, time: event.time() },
-                );
-                pointer.frame(self);
+                self.on_button(event.button_code(), event.state(), event.time());
             }
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
@@ -127,11 +76,113 @@ impl Winux {
                     }
                 }
 
-                let pointer = self.seat.get_pointer().unwrap();
+                let Some(pointer) = self.seat.get_pointer() else { return };
                 pointer.axis(self, frame);
                 pointer.frame(self);
             }
             _ => {}
         }
+    }
+
+    pub fn on_key(&mut self, keycode: Keycode, state: KeyState, time: InputTime) {
+        let Some(keyboard) = self.seat.get_keyboard() else { return };
+        let serial = SERIAL_COUNTER.next_serial();
+        let action = keyboard.input(self, keycode, state, serial, time, |data, modifiers, key| {
+            if state == KeyState::Released {
+                let before = data.suppressed_keys.len();
+                data.suppressed_keys.retain(|&suppressed| suppressed != keycode);
+                return if data.suppressed_keys.len() < before {
+                    FilterResult::Intercept(None)
+                } else {
+                    FilterResult::Forward
+                };
+            }
+            let symbol = key.raw_latin_sym_or_raw_current_sym().unwrap_or(Keysym::NoSymbol);
+            match action_for(Mods::from(modifiers), symbol) {
+                Some(action) => {
+                    data.suppressed_keys.push(keycode);
+                    FilterResult::Intercept(Some(action))
+                }
+                None => FilterResult::Forward,
+            }
+        });
+        if let Some(Some(action)) = action {
+            self.perform(action);
+        }
+    }
+
+    fn perform(&mut self, action: Action) {
+        let focused = self.stack.focused();
+        match action {
+            Action::Quit => {
+                tracing::info!("quit requested");
+                self.loop_signal.stop();
+            }
+            Action::Close => {
+                if let Some(id) = focused {
+                    self.windows[&id].close();
+                }
+            }
+            Action::ToggleMaximize => {
+                if let Some(id) = focused {
+                    self.toggle_maximize(id);
+                }
+            }
+            Action::Minimize => {
+                if let Some(id) = focused {
+                    self.stack.minimize(id);
+                }
+            }
+            Action::Unminimize => drop(self.stack.unminimize_last()),
+            Action::FocusNext => drop(self.stack.focus_next()),
+        }
+        self.sync_layout();
+    }
+
+    pub fn on_pointer_motion(&mut self, location: Point<f64, Logical>, time: InputTime) {
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let under = self.surface_under(location);
+        let serial = SERIAL_COUNTER.next_serial();
+        pointer.motion(self, under, &MotionEvent { location, serial, time });
+        pointer.frame(self);
+    }
+
+    pub fn on_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let (Some(pointer), Some(keyboard)) = (self.seat.get_pointer(), self.seat.get_keyboard())
+        else {
+            return;
+        };
+        let serial = SERIAL_COUNTER.next_serial();
+        let location = pointer.current_location();
+
+        if state == ButtonState::Pressed
+            && !pointer.is_grabbed()
+            && let Some(id) = self.window_under(location)
+        {
+            self.stack.focus(id);
+            self.sync_layout();
+
+            let modifiers = keyboard.modifier_state();
+            if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.logo {
+                let start = GrabStartData { focus: None, button, location };
+                match button {
+                    BTN_LEFT => self.start_move(id, start, serial),
+                    BTN_RIGHT => {
+                        let edges = self.nearest_corner(id, location);
+                        self.start_resize(id, edges, start, serial);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial, time });
+        pointer.frame(self);
+    }
+
+    fn nearest_corner(&self, id: winux_wm::WindowId, location: Point<f64, Logical>) -> Edges {
+        let Some(rect) = self.stack.geometry(id) else { return Edges::default() };
+        let left = location.x < f64::from(rect.x) + f64::from(rect.w) / 2.0;
+        let top = location.y < f64::from(rect.y) + f64::from(rect.h) / 2.0;
+        Edges { left, right: !left, top, bottom: !top }
     }
 }

@@ -1,0 +1,144 @@
+//! Scripted input for automated tests. Each line is `<milliseconds> <command> [arguments]`, timed
+//! from the moment the first window appears.
+
+use std::time::Duration;
+
+use smithay::{
+    backend::input::{ButtonState, InputTime, KeyState},
+    input::keyboard::Keycode,
+    reexports::calloop::timer::{TimeoutAction, Timer},
+};
+
+use crate::{
+    input::{BTN_LEFT, BTN_RIGHT},
+    state::Winux,
+};
+
+pub struct Step {
+    at: Duration,
+    command: Command,
+}
+
+#[derive(Clone)]
+enum Command {
+    Move(f64, f64),
+    Button(u32, ButtonState),
+    Key(Vec<Keycode>, KeyState),
+    Tap(Vec<Keycode>),
+    Run(String),
+    State,
+}
+
+pub fn parse(text: &str) -> Result<Vec<Step>, String> {
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| parse_line(line).ok_or_else(|| format!("bad input script line: {line}")))
+        .collect()
+}
+
+fn parse_line(line: &str) -> Option<Step> {
+    let (at, rest) = line.trim().split_once(' ')?;
+    let (name, argument) = rest.split_once(' ').unwrap_or((rest, ""));
+    let button = || match argument {
+        "left" => Some(BTN_LEFT),
+        "right" => Some(BTN_RIGHT),
+        _ => None,
+    };
+    let command = match name {
+        "move" => {
+            let (x, y) = argument.split_once(' ')?;
+            Command::Move(x.parse().ok()?, y.parse().ok()?)
+        }
+        "press" => Command::Button(button()?, ButtonState::Pressed),
+        "release" => Command::Button(button()?, ButtonState::Released),
+        "down" => Command::Key(keys(argument)?, KeyState::Pressed),
+        "up" => Command::Key(keys(argument)?, KeyState::Released),
+        "key" => Command::Tap(keys(argument)?),
+        "run" => Command::Run(argument.into()),
+        "state" => Command::State,
+        _ => return None,
+    };
+    Some(Step { at: Duration::from_millis(at.parse().ok()?), command })
+}
+
+/// Parses `alt+shift+m` into key codes: the values in linux/input-event-codes.h plus 8.
+fn keys(names: &str) -> Option<Vec<Keycode>> {
+    names
+        .split('+')
+        .map(|name| {
+            let code = match name {
+                "alt" => 56,
+                "shift" => 42,
+                "q" => 16,
+                "e" => 18,
+                "u" => 22,
+                "j" => 36,
+                "n" => 49,
+                "m" => 50,
+                _ => return None,
+            };
+            Some(Keycode::new(code + 8))
+        })
+        .collect()
+}
+
+impl Winux {
+    /// Schedules the script, if there is one that has not started.
+    pub fn start_script(&mut self) {
+        for Step { at, command } in self.script.take().unwrap_or_default() {
+            let timer = Timer::from_duration(at);
+            let result = self.loop_handle.insert_source(timer, move |_, _, state| {
+                state.run_step(command.clone());
+                TimeoutAction::Drop
+            });
+            if let Err(err) = result {
+                tracing::error!(%err, "could not schedule input");
+            }
+        }
+    }
+
+    fn run_step(&mut self, command: Command) {
+        let time = InputTime::now();
+        match command {
+            Command::Move(x, y) => self.on_pointer_motion((x, y).into(), time),
+            Command::Button(button, state) => self.on_button(button, state, time),
+            Command::Key(keys, state) => {
+                keys.into_iter().for_each(|key| self.on_key(key, state, time));
+            }
+            Command::Tap(keys) => {
+                for &key in &keys {
+                    self.on_key(key, KeyState::Pressed, time);
+                }
+                for &key in keys.iter().rev() {
+                    self.on_key(key, KeyState::Released, time);
+                }
+            }
+            Command::Run(command) => self.spawn(&command),
+            Command::State => self.log_layout(),
+        }
+    }
+
+    /// Logs the visible windows from bottom to top.
+    fn log_layout(&self) {
+        let visible = self.stack.visible();
+        if visible.is_empty() {
+            tracing::info!("layout empty");
+        }
+        for id in visible {
+            let (Some(managed), Some(rect)) = (self.windows.get(&id), self.stack.geometry(id))
+            else {
+                continue;
+            };
+            tracing::info!(
+                "layout app_id={} x={} y={} w={} h={} maximized={} focused={}",
+                managed.app_id,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                self.stack.is_maximized(id),
+                self.stack.focused() == Some(id),
+            );
+        }
+    }
+}

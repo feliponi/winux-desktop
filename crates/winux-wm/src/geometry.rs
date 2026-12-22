@@ -35,3 +35,13 @@ pub struct Edges {
     pub top: bool,
     pub bottom: bool,
 }
+
+/// Places a window of size `normal` so that dragging it out of `maximized` keeps the pointer
+/// over the same relative part of the title bar.
+pub fn restore_under_pointer(maximized: Rect, normal: (i32, i32), pointer: (i32, i32)) -> Rect {
+    let fraction = f64::from(pointer.0 - maximized.x) / f64::from(maximized.w.max(1));
+    let x = pointer.0 - (fraction.clamp(0.0, 1.0) * f64::from(normal.0)) as i32;
+    // Keep the grabbed height, but never hold the window below its own bottom edge.
+    let y = pointer.1 - (pointer.1 - maximized.y).clamp(0, (normal.1 - 1).max(0));
+    Rect::new(x, y, normal.0, normal.1)
+}

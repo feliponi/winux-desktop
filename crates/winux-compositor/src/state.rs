@@ -1,11 +1,11 @@
 //! Compositor state and client connection setup.
 
-use std::{ffi::OsString, process::Command, sync::Arc, time::Instant};
+use std::{collections::HashMap, ffi::OsString, process::Command, sync::Arc, time::Instant};
 
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
-    input::{Seat, SeatState},
+    input::{Seat, SeatState, keyboard::Keycode},
     output::Output,
     reexports::{
         calloop::{
@@ -29,11 +29,14 @@ use smithay::{
     },
 };
 
+use winux_wm::{Rect, WindowId, WindowStack};
+
+use crate::windows::{Managed, Unmapped};
+
 pub struct Winux {
     pub start_time: Instant,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
-    #[expect(dead_code, reason = "used by timers and XWayland in later tasks")]
     pub loop_handle: LoopHandle<'static, Winux>,
     pub loop_signal: LoopSignal,
 
@@ -41,8 +44,15 @@ pub struct Winux {
     pub output: Output,
 
     pub space: Space<Window>,
-    /// Windows whose application has not drawn anything yet.
-    pub unmapped: Vec<Window>,
+    /// Decides geometry, stacking and focus. `sync_layout` applies it to `space`.
+    pub stack: WindowStack,
+    /// The part of the output that windows may use.
+    pub work_area: Rect,
+    pub windows: HashMap<WindowId, Managed>,
+    pub next_window_id: u64,
+    pub unmapped: Vec<Unmapped>,
+    /// Keys whose press triggered a shortcut; their release is hidden from applications too.
+    pub suppressed_keys: Vec<Keycode>,
     pub popups: PopupManager,
 
     pub compositor_state: CompositorState,
@@ -53,6 +63,12 @@ pub struct Winux {
     pub data_device_state: DataDeviceState,
     pub seat_state: SeatState<Winux>,
     pub seat: Seat<Winux>,
+
+    #[cfg(feature = "test-input")]
+    pub script: Option<Vec<crate::input_script::Step>>,
+    /// Host input is ignored while a script controls the session.
+    #[cfg(feature = "test-input")]
+    pub scripted: bool,
 }
 
 impl Winux {
@@ -79,7 +95,12 @@ impl Winux {
             backend,
             output,
             space,
+            stack: WindowStack::new(Rect::new(0, 0, 0, 0)),
+            work_area: Rect::new(0, 0, 0, 0),
+            windows: HashMap::new(),
+            next_window_id: 0,
             unmapped: Vec::new(),
+            suppressed_keys: Vec::new(),
             popups: PopupManager::default(),
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
@@ -90,6 +111,10 @@ impl Winux {
             seat_state,
             seat,
             display_handle: dh,
+            #[cfg(feature = "test-input")]
+            script: None,
+            #[cfg(feature = "test-input")]
+            scripted: false,
         })
     }
 
@@ -98,7 +123,7 @@ impl Winux {
     pub fn spawn(&self, command: &str) {
         let result = Command::new("sh")
             .arg("-c")
-            .arg(format!("exec {command}"))
+            .arg(command)
             .env("WAYLAND_DISPLAY", &self.socket_name)
             .env_remove("DISPLAY")
             .spawn();

@@ -35,8 +35,9 @@ impl CompositorHandler for Winux {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self.window_for_surface(&root) {
-                window.on_commit();
+            if let Some(id) = self.id_for_surface(&root) {
+                self.windows[&id].window.on_commit();
+                self.window_committed(id);
             }
         }
         self.commit_unmapped(surface);
@@ -47,18 +48,16 @@ impl CompositorHandler for Winux {
 impl Winux {
     /// Sends the first configure, then maps the window once it has something to show.
     fn commit_unmapped(&mut self, surface: &WlSurface) {
-        let Some(index) = self.unmapped.iter().position(|window| {
-            window.toplevel().is_some_and(|toplevel| toplevel.wl_surface() == surface)
+        let Some(index) = self.unmapped.iter().position(|unmapped| {
+            unmapped.window.toplevel().is_some_and(|toplevel| toplevel.wl_surface() == surface)
         }) else {
             return;
         };
-        let has_buffer =
-            with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false);
-        if has_buffer {
-            let window = self.unmapped.remove(index);
-            window.on_commit();
-            self.map_window(window);
-        } else if let Some(toplevel) = self.unmapped[index].toplevel()
+        if has_buffer(surface) {
+            let unmapped = self.unmapped.remove(index);
+            unmapped.window.on_commit();
+            self.map_window(unmapped);
+        } else if let Some(toplevel) = self.unmapped[index].window.toplevel()
             && !toplevel.is_initial_configure_sent()
         {
             toplevel.send_configure();
@@ -74,6 +73,10 @@ impl Winux {
             tracing::warn!(%err, "could not configure popup");
         }
     }
+}
+
+pub fn has_buffer(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
 impl BufferHandler for Winux {

@@ -2,8 +2,15 @@
 
 use smithay::{
     desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
-    reexports::wayland_server::protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
-    utils::{SERIAL_COUNTER, Serial},
+    input::pointer::GrabStartData,
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
+        wayland_server::{
+            Resource,
+            protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
+        },
+    },
+    utils::Serial,
     wayland::{
         compositor::with_states,
         shell::xdg::{
@@ -13,7 +20,9 @@ use smithay::{
     },
 };
 
-use crate::state::Winux;
+use winux_wm::{Edges, WindowId};
+
+use crate::{state::Winux, windows::Unmapped};
 
 impl XdgShellHandler for Winux {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -21,14 +30,61 @@ impl XdgShellHandler for Winux {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        self.unmapped.push(Window::new_wayland_window(surface));
+        self.unmapped.push(Unmapped::new(Window::new_wayland_window(surface)));
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        self.unmapped.retain(|window| window.toplevel() != Some(&surface));
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            tracing::info!("window closed app_id={}", app_id(&window));
-            self.space.unmap_elem(&window);
+        self.unmapped.retain(|unmapped| unmapped.window.toplevel() != Some(&surface));
+        if let Some(id) = self.id_for_surface(surface.wl_surface()) {
+            self.remove_window(id);
+        }
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        if let Some(managed) =
+            self.id_for_surface(surface.wl_surface()).and_then(|id| self.windows.get_mut(&id))
+        {
+            managed.app_id = app_id(&managed.window);
+        }
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
+        if let Some((id, start)) = self.requested_grab(surface.wl_surface(), serial) {
+            self.start_move(id, start, serial);
+        }
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        serial: Serial,
+        edges: ResizeEdge,
+    ) {
+        if let Some((id, start)) = self.requested_grab(surface.wl_surface(), serial) {
+            use ResizeEdge::*;
+            let edges = Edges {
+                left: matches!(edges, Left | TopLeft | BottomLeft),
+                right: matches!(edges, Right | TopRight | BottomRight),
+                top: matches!(edges, Top | TopLeft | TopRight),
+                bottom: matches!(edges, Bottom | BottomLeft | BottomRight),
+            };
+            self.start_resize(id, edges, start, serial);
+        }
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.maximize_requested(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.maximize_requested(&surface, false);
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(id) = self.id_for_surface(surface.wl_surface()) {
+            self.stack.minimize(id);
+            self.sync_layout();
         }
     }
 
@@ -57,36 +113,47 @@ impl XdgShellHandler for Winux {
 }
 
 impl Winux {
-    pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.space
-            .elements()
-            .find(|window| window.toplevel().is_some_and(|t| t.wl_surface() == surface))
-            .cloned()
+    fn maximize_requested(&mut self, surface: &ToplevelSurface, maximize: bool) {
+        if let Some(id) = self.id_for_surface(surface.wl_surface()) {
+            if self.stack.is_maximized(id) != maximize {
+                self.toggle_maximize(id);
+            }
+            // The protocol requires an answer even when nothing changed.
+            surface.send_configure();
+        } else if let Some(unmapped) =
+            self.unmapped.iter_mut().find(|unmapped| unmapped.window.toplevel() == Some(surface))
+        {
+            unmapped.set_maximized(maximize, self.work_area);
+        }
     }
 
-    pub fn map_window(&mut self, window: Window) {
-        tracing::info!("window mapped app_id={}", app_id(&window));
-        self.space.map_element(window.clone(), (0, 0), true);
-        if let Some(toplevel) = window.toplevel() {
-            let surface = toplevel.wl_surface().clone();
-            toplevel.send_pending_configure();
-            if let Some(keyboard) = self.seat.get_keyboard() {
-                keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
-            }
+    /// Checks that a client asking to move or resize a window has the pointer pressed on it.
+    fn requested_grab(
+        &self,
+        surface: &WlSurface,
+        serial: Serial,
+    ) -> Option<(WindowId, GrabStartData<Self>)> {
+        let pointer = self.seat.get_pointer()?;
+        let start = pointer.grab_start_data().filter(|_| pointer.has_grab(serial))?;
+        let (focus, _) = start.focus.as_ref()?;
+        if !focus.id().same_client_as(&surface.id()) {
+            return None;
         }
+        Some((self.id_for_surface(surface)?, start))
     }
 
     /// Keeps a popup inside the output.
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
-        let Some(window) =
-            find_popup_root_surface(&kind).ok().and_then(|root| self.window_for_surface(&root))
+        let Some(id) =
+            find_popup_root_surface(&kind).ok().and_then(|root| self.id_for_surface(&root))
         else {
             return;
         };
-        let (Some(mut target), Some(window_geometry)) =
-            (self.space.output_geometry(&self.output), self.space.element_geometry(&window))
-        else {
+        let (Some(mut target), Some(window_geometry)) = (
+            self.space.output_geometry(&self.output),
+            self.space.element_geometry(&self.windows[&id].window),
+        ) else {
             return;
         };
         // The positioner works relative to the popup's parent.

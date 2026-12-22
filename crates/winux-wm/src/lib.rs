@@ -4,6 +4,6 @@ mod geometry;
 mod resize;
 mod stack;
 
-pub use geometry::{Edges, Rect, WindowId};
+pub use geometry::{Edges, Rect, WindowId, restore_under_pointer};
 pub use resize::resize;
 pub use stack::WindowStack;

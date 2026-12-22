@@ -1,9 +1,14 @@
 //! Winux compositor. Phase 1 runs nested inside a window of another desktop session.
 
 mod cli;
+mod grabs;
 mod handlers;
 mod input;
+#[cfg(feature = "test-input")]
+mod input_script;
+mod keybindings;
 mod state;
+mod windows;
 mod winit;
 
 use smithay::reexports::{
@@ -19,7 +24,8 @@ use crate::state::Winux;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,winux_compositor=info".into()),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -48,6 +54,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 TimeoutAction::Drop
             },
         )?;
+    }
+    #[cfg(feature = "test-input")]
+    if let Some(path) = &args.input_script {
+        state.script = Some(input_script::parse(&std::fs::read_to_string(path)?)?);
+        state.scripted = true;
     }
     if let Some(command) = &args.command {
         state.spawn(command);

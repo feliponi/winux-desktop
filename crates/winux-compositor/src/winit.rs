@@ -56,10 +56,12 @@ pub fn init(
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
     let mut state = Winux::new(event_loop, display, backend, output)?;
     state.advertise_dmabuf();
+    state.update_work_area();
 
     event_loop.handle().insert_source(events, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
             state.output.change_current_state(Some(self::mode(size)), None, None, None);
+            state.update_work_area();
         }
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.redraw(&mut damage_tracker),

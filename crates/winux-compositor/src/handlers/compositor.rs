@@ -15,6 +15,7 @@ use smithay::{
         },
         shm::{ShmHandler, ShmState},
     },
+    xwayland::XWaylandClientData,
 };
 
 use crate::state::{ClientState, Winux};
@@ -25,7 +26,10 @@ impl CompositorHandler for Winux {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        &client.get_data::<ClientState>().unwrap().compositor_state
+        if let Some(data) = client.get_data::<XWaylandClientData>() {
+            return &data.compositor_state;
+        }
+        &client.get_data::<ClientState>().expect("every client is one of ours").compositor_state
     }
 
     fn commit(&mut self, surface: &WlSurface) {

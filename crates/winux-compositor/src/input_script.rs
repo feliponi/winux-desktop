@@ -1,16 +1,16 @@
 //! Scripted input for automated tests. Each line is `<milliseconds> <command> [arguments]`, timed
 //! from the moment the first window appears.
 
-use std::{borrow::Cow, time::Duration};
+use std::time::Duration;
 
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState},
     input::keyboard::Keycode,
     reexports::calloop::timer::{TimeoutAction, Timer},
-    wayland::seat::WaylandFocus,
 };
 
 use crate::{
+    focus::KeyboardFocus,
     input::{BTN_LEFT, BTN_RIGHT},
     state::Winux,
 };
@@ -78,6 +78,8 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
             let code = match name {
                 "alt" => 56,
                 "shift" => 42,
+                "c" => 46,
+                "v" => 47,
                 "q" => 16,
                 "e" => 18,
                 "u" => 22,
@@ -160,7 +162,7 @@ impl Winux {
                 rect.h,
                 self.stack.is_maximized(id),
                 self.stack.focused() == Some(id),
-                keyboard.is_some() && keyboard == managed.window.wl_surface().map(Cow::into_owned),
+                keyboard.is_some() && keyboard == Some(KeyboardFocus::window(&managed.window)),
             );
         }
     }

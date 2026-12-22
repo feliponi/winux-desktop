@@ -3,7 +3,9 @@ mod layer_shell;
 mod scale;
 pub mod xdg_shell;
 
-use crate::state::Winux;
+use std::os::fd::OwnedFd;
+
+use crate::{focus::KeyboardFocus, state::Winux};
 
 //
 // Wl Seat
@@ -17,13 +19,14 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Serial;
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::pointer_constraints::PointerConstraintsHandler;
-use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
     DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
 };
+use smithay::wayland::selection::{SelectionHandler, SelectionSource, SelectionTarget};
 
 impl SeatHandler for Winux {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = KeyboardFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -38,9 +41,11 @@ impl SeatHandler for Winux {
     ) {
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocus>) {
         let dh = &self.display_handle;
-        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
+        let client = focused
+            .and_then(|focus| focus.wl_surface())
+            .and_then(|surface| dh.get_client(surface.id()).ok());
         set_data_device_focus(dh, seat, client);
     }
 }
@@ -53,6 +58,34 @@ impl PointerConstraintsHandler for Winux {}
 
 impl SelectionHandler for Winux {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        target: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if let Some(xwm) = self.xwm.as_mut()
+            && let Err(err) = xwm.new_selection(target, source.map(|source| source.mime_types()))
+        {
+            tracing::warn!(%err, "could not offer the clipboard to X11 applications");
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        target: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        if let Some(xwm) = self.xwm.as_mut()
+            && let Err(err) = xwm.send_selection(target, mime_type, fd)
+        {
+            tracing::warn!(%err, "could not read the clipboard of an X11 application");
+        }
+    }
 }
 
 impl DataDeviceHandler for Winux {

@@ -18,7 +18,7 @@ run() {
         seconds=$(($(tail -n1 "${log%.log}.input" | cut -d' ' -f1) / 1000 + 4))
     fi
     timeout -k 2 25 "$BIN" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
-    ! grep -E 'ERROR|could not draw' "$log" | tail -n1 | grep .
+    [ -n "${ALLOW_ERRORS:-}" ] || ! grep -E 'ERROR|could not draw' "$log" | tail -n1 | grep .
 }
 has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 
@@ -220,6 +220,102 @@ case_host_resize() {
 2200 state')" || return 1
     layout "$1" 1 && local w1=$w && layout "$1" 2 &&
         expect "a maximized window that shrank from $w1 to 800x552" '[ $maximized = true ] && [ $w = 800 ] && [ $h = 552 ]'
+}
+
+TK="exec python3 tests/clients/x11.py"
+
+case_x11() {
+    run "$1" --command 'env -u WAYLAND_DISPLAY alacritty' && has "$1" "window mapped app_id=Alacritty x11"
+}
+
+# Keyboard, pointer, menus and resizing reach an X11 application.
+case_x11_input() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+'600 state
+700 key v
+800 move 150 120
+900 press left
+950 release left
+1200 move 20 12
+1300 press left
+1350 release left
+1900 screenshot target/smoke/case_x11_input.ppm
+2000 move 40 36
+2100 press left
+2150 release left
+2500 key alt+shift+m
+3200 state')" || return 1
+    has "$1" "window mapped app_id=Tkclient x11" && has "$1" "tk: key v" && has "$1" "tk: click" &&
+        has "$1" "tk: menu opened" && has "$1" "tk: menu item chosen" &&
+        layout "$1" 1 && expect "keyboard focus" '[ $keyboard = true ]' &&
+        layout "$1" 2 && expect "a maximized window" '[ $maximized = true ] && [ $w = 1280 ]' &&
+        has "$1" "tk: size 1280x"
+}
+
+# Moving and resizing an X11 window. The top left drag must not move the bottom right corner.
+case_x11_drag() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+'600 state
+700 down alt
+800 move 150 100
+900 press left
+1000 move 350 250
+1100 release left
+1200 state
+1300 move 220 170
+1400 press right
+1500 move 180 150
+1600 release right
+1700 up alt
+2200 state')" || return 1
+    layout "$1" 1 && local x0=$x y0=$y && layout "$1" 2 &&
+        expect "a move by 200,150" '[ $x = $((x0 + 200)) ] && [ $y = $((y0 + 150)) ]' &&
+        local right=$((x + w)) bottom=$((y + h)) w1=$w && layout "$1" 3 &&
+        expect "40 px more width" '[ $w = $((w1 + 40)) ]' &&
+        expect "right and bottom edges to stay at $right,$bottom" '[ $((x + w)) = $right ] && [ $((y + h)) = $bottom ]'
+}
+
+# Closing the last X11 window must not end X11 support.
+case_x11_reopen() {
+    run "$1" --command "echo \$\$ >target/smoke/reopen.pid; $TK" --input-script "$(script "$1" \
+"600 run kill -9 \$(cat target/smoke/reopen.pid)
+1800 run $TK
+3500 state")" || return 1
+    [ "$(grep -c 'window mapped app_id=Tkclient x11' "$1")" = 2 ] || { echo "the second window did not open"; return 1; }
+}
+
+case_x11_missing() {
+    local bin=$LOGS/bin; mkdir -p "$bin"; ln -sf "$(command -v sh)" "$(command -v foot)" "$bin/"
+    PATH=$bin run_without_x11 "$1" && has "$1" "xwayland unavailable" && has "$1" "window mapped app_id=foot"
+}
+run_without_x11() {
+    /usr/bin/timeout 20 "$BIN" --exit-after 4 --command foot >"$1" 2>&1
+}
+
+# Xwayland dies: its windows close, Wayland windows and the compositor carry on. Matched by parent
+# process, since the host desktop has an Xwayland of its own.
+case_x11_dies() {
+    local ALLOW_ERRORS=1 # Losing the X server is reported as an error, as it should be.
+    run "$1" --command "foot & $TK" --input-script "$(script "$1" \
+'1500 run pkill -9 -P $PPID Xwayland
+2500 state')" || return 1
+    has "$1" "window closed app_id=Tkclient" && has "$1" "xwayland unavailable" && layout "$1" 1 &&
+        has "$1" "layout app_id=foot" && ! grep -q 'layout app_id=Tkclient' "$1"
+}
+
+# Copy in one kind of application, paste in the other, in both directions.
+case_x11_clipboard() {
+    rm -f target/smoke/clipboard.txt
+    run "$1" --command "foot python3 tests/clients/terminal_clipboard.py target/smoke/clipboard.txt" \
+        --input-script "$(script "$1" \
+"300 key c
+700 run $TK
+2200 key v
+2700 key c
+3000 key alt+shift+j
+3300 key v
+4000 state")" || return 1
+    has "$1" "tk: clipboard wayland-text" && has target/smoke/clipboard.txt "terminal: clipboard x11-text"
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

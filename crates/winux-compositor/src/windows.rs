@@ -2,7 +2,7 @@
 
 use smithay::{
     backend::input::InputTime,
-    desktop::{Window, layer_map_for_output},
+    desktop::{Window, WindowSurface, layer_map_for_output},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::protocol::wl_surface::WlSurface,
@@ -13,8 +13,10 @@ use smithay::{
 use winux_wm::{Edges, Rect, WindowId};
 
 use crate::{
+    focus::KeyboardFocus,
     handlers::{compositor::has_buffer, xdg_shell::app_id},
     state::Winux,
+    xwayland,
 };
 
 /// A window whose application has not drawn anything yet.
@@ -62,13 +64,22 @@ pub struct Managed {
 
 impl Managed {
     pub fn close(&self) {
-        if let Some(toplevel) = self.window.toplevel() {
-            toplevel.send_close();
+        match self.window.underlying_surface() {
+            WindowSurface::Wayland(toplevel) => toplevel.send_close(),
+            WindowSurface::X11(surface) => {
+                if let Err(err) = surface.close() {
+                    tracing::warn!(%err, "could not close X11 window");
+                }
+            }
         }
     }
 
     /// Smallest and largest size the application accepts.
     pub fn size_limits(&self) -> ((i32, i32), (i32, i32)) {
+        if let Some(surface) = self.window.x11_surface() {
+            let min = surface.min_size().map_or((1, 1), Into::into);
+            return (min, surface.max_size().map_or((i32::MAX, i32::MAX), Into::into));
+        }
         let Some(toplevel) = self.window.toplevel() else { return ((1, 1), (i32::MAX, i32::MAX)) };
         let (min, max) = with_states(toplevel.wl_surface(), |states| {
             let mut guard = states.cached_state.get::<SurfaceCachedState>();
@@ -81,6 +92,20 @@ impl Managed {
 
     fn configure(&self, rect: Rect, maximized: bool, activated: bool) {
         self.window.set_activated(activated);
+        if let Some(surface) = self.window.x11_surface() {
+            if let Err(err) =
+                surface.set_hidden(false).and_then(|()| surface.set_maximized(maximized))
+            {
+                tracing::debug!(%err, "could not update X11 window state");
+            }
+            let last = surface.last_configure();
+            if (last.loc.x, last.loc.y, last.size.w, last.size.h)
+                != (rect.x, rect.y, rect.w, rect.h)
+            {
+                xwayland::configure(surface, rect);
+            }
+            return;
+        }
         let Some(toplevel) = self.window.toplevel() else { return };
         toplevel.with_pending_state(|state| {
             for (flag, enabled) in [
@@ -127,8 +152,16 @@ impl Winux {
 
     pub fn map_window(&mut self, unmapped: Unmapped) {
         let Unmapped { window, maximize } = unmapped;
-        let app_id = app_id(&window);
-        tracing::info!("window mapped app_id={app_id}");
+        self.add_window(window, maximize);
+    }
+
+    /// Takes charge of a window that is ready to be shown.
+    pub fn add_window(&mut self, window: Window, maximize: bool) {
+        let (app_id, kind) = match window.x11_surface() {
+            Some(surface) => (surface.class(), " x11"),
+            None => (app_id(&window), ""),
+        };
+        tracing::info!("window mapped app_id={app_id}{kind}");
         let id = WindowId(self.next_window_id);
         self.next_window_id += 1;
 
@@ -179,10 +212,15 @@ impl Winux {
         }
     }
 
-    /// Asks a window for a new size. Its geometry changes once it has drawn that size.
-    pub fn request_size(&mut self, id: WindowId, size: (i32, i32)) {
+    /// Asks a window for a new size. The geometry of a Wayland window changes once it has drawn that
+    /// size; X11 windows have to accept it.
+    pub fn request_geometry(&mut self, id: WindowId, rect: Rect) {
         if let Some(managed) = self.windows.get_mut(&id) {
-            managed.size_request = Some(size);
+            if managed.window.x11_surface().is_some() {
+                self.stack.set_geometry(id, rect);
+            } else {
+                managed.size_request = Some((rect.w, rect.h));
+            }
             self.sync_layout();
         }
     }
@@ -190,7 +228,9 @@ impl Winux {
     /// Follows the size an application actually drew.
     pub fn window_committed(&mut self, id: WindowId) {
         let Some(managed) = self.windows.get_mut(&id) else { return };
-        if managed.window.toplevel().is_some_and(|toplevel| !has_buffer(toplevel.wl_surface())) {
+        // The size of an X11 window is set by us, not by what it draws.
+        let Some(toplevel) = managed.window.toplevel() else { return };
+        if !has_buffer(toplevel.wl_surface()) {
             // The application hid its window but may show it again.
             if let Some(window) = self.remove_window(id) {
                 self.unmapped.push(Unmapped::new(window));
@@ -247,6 +287,9 @@ impl Winux {
                 if let Some(toplevel) = managed.window.toplevel() {
                     toplevel.send_pending_configure();
                 }
+                if let Some(surface) = managed.window.x11_surface() {
+                    let _ = surface.set_hidden(true);
+                }
                 self.space.unmap_elem(&managed.window);
             }
         }
@@ -259,6 +302,10 @@ impl Winux {
             self.space.map_element(managed.window.clone(), (rect.x, rect.y), false);
         }
 
+        for popup in &self.x11_popups {
+            self.space.raise_element(popup, false);
+        }
+        self.sync_x11_stacking();
         self.sync_keyboard_focus();
         self.loop_handle.insert_idle(Self::refresh_pointer_focus);
         self.queue_redraw();
@@ -266,19 +313,18 @@ impl Winux {
 
     /// Gives the keyboard to the panel that wants it, or else to the focused window.
     pub fn sync_keyboard_focus(&mut self) {
-        let surface = match self.keyboard_layer() {
-            Some(layer) => Some(layer.wl_surface().clone()),
+        let focus = match self.keyboard_layer() {
+            Some(layer) => Some(KeyboardFocus::Wayland(layer.wl_surface().clone())),
             None => self
                 .stack
                 .focused()
                 .and_then(|id| self.windows.get(&id))
-                .and_then(|managed| managed.window.wl_surface())
-                .map(|surface| surface.into_owned()),
+                .map(|managed| KeyboardFocus::window(&managed.window)),
         };
         if let Some(keyboard) = self.seat.get_keyboard()
-            && keyboard.current_focus() != surface
+            && keyboard.current_focus() != focus
         {
-            keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
     }
 

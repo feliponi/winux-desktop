@@ -1,6 +1,7 @@
 //! Winux compositor. Phase 1 runs nested inside a window of another desktop session.
 
 mod cli;
+mod focus;
 mod grabs;
 mod handlers;
 mod input;
@@ -11,6 +12,7 @@ mod render;
 mod state;
 mod windows;
 mod winit;
+mod xwayland;
 
 use smithay::reexports::{
     calloop::{
@@ -61,8 +63,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.script = Some(input_script::parse(&std::fs::read_to_string(path)?)?);
         state.scripted = true;
     }
-    if let Some(command) = &args.command {
-        state.spawn(command);
+    // The command may be an X11 application, so it waits until Xwayland is ready or has failed.
+    state.startup_command = args.command;
+    if args.xwayland {
+        state.start_xwayland();
+    } else {
+        state.run_startup_command();
     }
 
     event_loop.run(None, &mut state, |state| {

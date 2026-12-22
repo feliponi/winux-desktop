@@ -34,7 +34,9 @@ use smithay::{
         shm::ShmState,
         socket::ListeningSocketSource,
         viewporter::ViewporterState,
+        xwayland_shell::XWaylandShellState,
     },
+    xwayland::X11Wm,
 };
 
 use winux_wm::{Rect, WindowId, WindowStack};
@@ -66,6 +68,8 @@ pub struct Winux {
     /// Keys whose press triggered a shortcut; their release is hidden from applications too.
     pub suppressed_keys: Vec<Keycode>,
     pub popups: PopupManager,
+    /// X11 menus and tooltips. They stay above all windows.
+    pub x11_popups: Vec<Window>,
     /// The panel clicked last, if no window was clicked since. It may take the keyboard.
     pub clicked_layer: Option<LayerSurface>,
     /// Whether the current pointer grab belongs to a menu.
@@ -75,6 +79,11 @@ pub struct Winux {
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
+    pub xwayland_shell_state: XWaylandShellState,
+    /// Present while Xwayland is running.
+    pub xwm: Option<X11Wm>,
+    pub x11_display: Option<u32>,
+    pub startup_command: Option<String>,
     pub layer_shell_state: WlrLayerShellState,
     pub _output_manager_state: OutputManagerState,
     pub _fractional_scale_state: FractionalScaleManagerState,
@@ -124,12 +133,17 @@ impl Winux {
             unmapped: Vec::new(),
             suppressed_keys: Vec::new(),
             popups: PopupManager::default(),
+            x11_popups: Vec::new(),
             clicked_layer: None,
             popups_grabbed: false,
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
             shm_state: ShmState::new::<Self>(&dh, vec![]),
             dmabuf_state: DmabufState::new(),
+            xwayland_shell_state: XWaylandShellState::new::<Self>(&dh),
+            xwm: None,
+            x11_display: None,
+            startup_command: None,
             layer_shell_state: WlrLayerShellState::new::<Self>(&dh),
             _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
             _fractional_scale_state: FractionalScaleManagerState::new::<Self>(&dh),
@@ -148,16 +162,22 @@ impl Winux {
     /// Starts a program inside this session. Only the child sees our socket: changing the
     /// compositor's own environment would affect its connection to the host desktop.
     pub fn spawn(&self, command: &str) {
-        let result = Command::new("sh")
-            .arg("-c")
-            .arg(command)
-            .env("WAYLAND_DISPLAY", &self.socket_name)
-            .env_remove("DISPLAY")
-            .spawn();
-        match result {
+        let mut shell = Command::new("sh");
+        shell.arg("-c").arg(command).env("WAYLAND_DISPLAY", &self.socket_name);
+        match self.x11_display {
+            Some(number) => shell.env("DISPLAY", format!(":{number}")),
+            None => shell.env_remove("DISPLAY"),
+        };
+        match shell.spawn() {
             // Collect the exit status so finished programs do not remain as zombies.
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(err) => tracing::error!(%err, command, "could not start program"),
+        }
+    }
+
+    pub fn run_startup_command(&mut self) {
+        if let Some(command) = self.startup_command.take() {
+            self.spawn(&command);
         }
     }
 

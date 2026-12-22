@@ -25,7 +25,7 @@ use smithay::{
 
 use winux_wm::{Edges, WindowId};
 
-use crate::{state::Winux, windows::Unmapped};
+use crate::{focus::KeyboardFocus, state::Winux, windows::Unmapped};
 
 impl XdgShellHandler for Winux {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -120,7 +120,11 @@ impl XdgShellHandler for Winux {
             return;
         }
         let seat = self.seat.clone();
-        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else { return };
+        let Ok(mut grab) =
+            self.popups.grab_popup(KeyboardFocus::Wayland(root), kind, &seat, serial)
+        else {
+            return;
+        };
         let (Some(keyboard), Some(pointer)) = (seat.get_keyboard(), seat.get_pointer()) else {
             return;
         };

@@ -51,7 +51,7 @@ impl PointerGrab<Winux> for ResizeGrab {
         let delta = (event.location - self.start_data.location).to_i32_round::<i32>();
         let (min, max) = managed.size_limits();
         let rect = resize(self.start, self.edges, (delta.x, delta.y), min, Some(max));
-        data.request_size(self.id, (rect.w, rect.h));
+        data.request_geometry(self.id, rect);
     }
 
     forward_other_events!();

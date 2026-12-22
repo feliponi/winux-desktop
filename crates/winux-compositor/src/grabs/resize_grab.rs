@@ -16,7 +16,7 @@ struct ResizeGrab {
 }
 
 impl Winux {
-    /// Maximized windows are not resizable.
+    /// Maximized and fullscreen windows are not resizable.
     pub fn start_resize(
         &mut self,
         id: WindowId,
@@ -24,14 +24,24 @@ impl Winux {
         start_data: GrabStartData<Self>,
         serial: Serial,
     ) {
-        if self.stack.is_maximized(id) {
+        if self.stack.is_maximized(id) || self.stack.is_fullscreen(id) {
             return;
         }
         if let (Some(pointer), Some(start)) = (self.seat.get_pointer(), self.stack.geometry(id)) {
             let grab = ResizeGrab { start_data, id, edges, start };
             pointer.set_grab(self, grab, serial, Focus::Clear);
             self.set_resizing(id, Some((edges, start)));
+            self.set_cursor_icon(resize_icon(edges));
         }
+    }
+}
+
+fn resize_icon(edges: Edges) -> CursorIcon {
+    match (edges.left, edges.right, edges.top, edges.bottom) {
+        (true, _, true, _) | (_, true, _, true) => CursorIcon::NwseResize,
+        (_, true, true, _) | (true, _, _, true) => CursorIcon::NeswResize,
+        (true, ..) | (_, true, ..) => CursorIcon::EwResize,
+        _ => CursorIcon::NsResize,
     }
 }
 
@@ -50,7 +60,7 @@ impl PointerGrab<Winux> for ResizeGrab {
         };
         let delta = (event.location - self.start_data.location).to_i32_round::<i32>();
         let (min, max) = managed.size_limits();
-        let delta = limit_resize(self.start, self.edges, delta.into(), data.work_area);
+        let delta = limit_resize(self.start, self.edges, delta.into(), data.screen.work_area);
         let rect = resize(self.start, self.edges, delta, min, Some(max));
         data.request_geometry(self.id, rect);
     }
@@ -58,6 +68,7 @@ impl PointerGrab<Winux> for ResizeGrab {
     forward_other_events!();
 
     fn unset(&mut self, data: &mut Winux) {
+        data.set_cursor_icon(CursorIcon::Default);
         data.set_resizing(self.id, None);
     }
 }

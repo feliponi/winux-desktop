@@ -8,14 +8,17 @@ use smithay::{
         element::{AsRenderElements, surface::WaylandSurfaceRenderElement},
         gles::GlesRenderer,
     },
-    desktop::{Space, Window, layer_map_for_output},
+    desktop::{Space, Window, layer_map_for_output, utils::send_frames_surface_tree},
     output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
-    utils::Transform,
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
+    utils::{Logical, Point, Transform},
     wayland::shell::wlr_layer::Layer,
 };
 
-use crate::state::Winux;
+use crate::{cursor, state::Winux};
 
 const BACKGROUND: [f32; 4] = [0.05, 0.12, 0.22, 1.0];
 /// Frame interval used when nothing was drawn, so the host does not pace us.
@@ -68,8 +71,9 @@ impl Winux {
         drop(framebuffer);
         let age = self.backend.buffer_age().unwrap_or(0);
 
+        let (layers, cursor) = (self.layers(), self.cursor_picture());
         let (renderer, mut framebuffer) = self.backend.bind()?;
-        let elements = scene(&self.space, &self.output, renderer);
+        let elements = scene(&self.space, &self.output, layers, cursor.as_ref(), renderer);
         let damage = self
             .damage_tracker
             .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
@@ -89,6 +93,11 @@ impl Winux {
                 Some(self.output.clone())
             });
         }
+        if let Some((surface, _)) = self.cursor_picture() {
+            send_frames_surface_tree(&surface, &self.output, time, Some(Duration::ZERO), |_, _| {
+                Some(self.output.clone())
+            });
+        }
         for layer in layer_map_for_output(&self.output).layers() {
             layer.send_frame(&self.output, time, Some(Duration::ZERO), |_, _| {
                 Some(self.output.clone())
@@ -103,25 +112,33 @@ type SceneElement = WaylandSurfaceRenderElement<GlesRenderer>;
 ///
 /// Smithay's own `render_output` draws panels in creation order. The protocol wants them in layer
 /// order: an overlay stays above a normal panel that was created later.
-fn scene(space: &Space<Window>, output: &Output, renderer: &mut GlesRenderer) -> Vec<SceneElement> {
+fn scene(
+    space: &Space<Window>,
+    output: &Output,
+    (front, back): (&[Layer], &[Layer]),
+    cursor: Option<&(WlSurface, Point<i32, Logical>)>,
+    renderer: &mut GlesRenderer,
+) -> Vec<SceneElement> {
     let scale = output.current_scale().fractional_scale();
-    let mut elements = layer_elements(output, [Layer::Overlay, Layer::Top], renderer);
+    let mut elements =
+        cursor.map(|cursor| cursor::elements(cursor, scale, renderer)).unwrap_or_default();
+    elements.extend(layer_elements(output, front, renderer));
     if let Some(region) = space.output_geometry(output) {
         elements.extend(space.render_elements_for_region(renderer, &region, scale, 1.0));
     }
-    elements.extend(layer_elements(output, [Layer::Bottom, Layer::Background], renderer));
+    elements.extend(layer_elements(output, back, renderer));
     elements
 }
 
 fn layer_elements(
     output: &Output,
-    layers: [Layer; 2],
+    layers: &[Layer],
     renderer: &mut GlesRenderer,
 ) -> Vec<SceneElement> {
     let scale = output.current_scale().fractional_scale();
     let map = layer_map_for_output(output);
     let mut elements = Vec::new();
-    for layer in layers.into_iter().flat_map(|level| map.layers_on(level).rev()) {
+    for layer in layers.iter().flat_map(|&level| map.layers_on(level).rev()) {
         if let Some(geometry) = map.layer_geometry(layer) {
             let location = geometry.loc.to_physical_precise_round(scale);
             let drawn: Vec<SceneElement> =
@@ -150,10 +167,11 @@ impl Winux {
         let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
         let scale = self.output.current_scale().fractional_scale();
         let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
+        let (layers, cursor) = (self.layers(), self.cursor_picture());
         let renderer = self.backend.renderer();
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut texture)?;
-        let elements = scene(&self.space, &self.output, renderer);
+        let elements = scene(&self.space, &self.output, layers, cursor.as_ref(), renderer);
         tracker.render_output(renderer, &mut framebuffer, 0, &elements, BACKGROUND)?;
         let region = Rectangle::from_size(buffer_size);
         let mapping = renderer.copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;

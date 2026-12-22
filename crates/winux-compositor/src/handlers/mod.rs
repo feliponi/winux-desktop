@@ -14,6 +14,7 @@ use crate::{focus::KeyboardFocus, state::Winux};
 
 use smithay::input::dnd::{DnDGrab, DndGrabHandler, GrabType, Source};
 use smithay::input::pointer::Focus;
+use smithay::input::tablet::TabletSeatHandler;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -38,8 +39,9 @@ impl SeatHandler for Winux {
     fn cursor_image(
         &mut self,
         _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
+        image: smithay::input::pointer::CursorImageStatus,
     ) {
+        self.set_cursor(image);
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocus>) {
@@ -49,6 +51,11 @@ impl SeatHandler for Winux {
             .and_then(|surface| dh.get_client(surface.id()).ok());
         set_data_device_focus(dh, seat, client);
     }
+}
+
+// Required by the protocol for pointer shapes; tablets are not supported yet.
+impl TabletSeatHandler for Winux {
+    type ToolFocus = WlSurface;
 }
 
 impl PointerConstraintsHandler for Winux {}

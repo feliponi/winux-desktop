@@ -1,8 +1,9 @@
 //! Application windows and their popups.
 
 use smithay::{
+    backend::input::InputTime,
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
+        PopupGrab, PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
         find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::pointer::{Focus, GrabStartData},
@@ -10,10 +11,10 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
         wayland_server::{
             Resource,
-            protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
+            protocol::{wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface},
         },
     },
-    utils::Serial,
+    utils::{SERIAL_COUNTER, Serial},
     wayland::{
         compositor::with_states,
         shell::xdg::{
@@ -26,6 +27,12 @@ use smithay::{
 use winux_wm::{Edges, WindowId};
 
 use crate::{focus::KeyboardFocus, state::Winux, windows::Unmapped};
+
+/// A menu whose application asked for all input until it closes.
+pub struct Menu {
+    pub grab: PopupGrab<Winux>,
+    serial: Serial,
+}
 
 impl XdgShellHandler for Winux {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -87,6 +94,14 @@ impl XdgShellHandler for Winux {
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
         self.maximize_requested(&surface, false);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        self.fullscreen_requested(&surface, true);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.fullscreen_requested(&surface, false);
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
@@ -151,22 +166,24 @@ impl XdgShellHandler for Winux {
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
-        self.popups_grabbed = true;
+        self.menu = Some(Menu { grab, serial });
     }
 }
 
 impl Winux {
-    /// When a panel closes the last of its menus, the keyboard goes back to the window.
-    fn menu_closed(&mut self) {
+    /// Ends the grab of a menu that has closed. The keyboard goes back to the window.
+    pub fn menu_closed(&mut self) {
         self.popups.cleanup();
-        let open = self.clicked_layer.as_ref().is_some_and(|layer| {
-            PopupManager::popups_for_surface(layer.wl_surface()).next().is_some()
-        });
-        if self.popups_grabbed && !open {
-            self.popups_grabbed = false;
-            self.clicked_layer = None;
-            self.sync_layout();
+        let Some(menu) = self.menu.take_if(|menu| menu.grab.has_ended()) else { return };
+        let serial = SERIAL_COUNTER.next_serial();
+        if let Some(keyboard) = self.seat.get_keyboard().filter(|it| it.has_grab(menu.serial)) {
+            keyboard.unset_grab(self);
         }
+        if let Some(pointer) = self.seat.get_pointer().filter(|it| it.has_grab(menu.serial)) {
+            pointer.unset_grab(self, serial, InputTime::now());
+        }
+        self.clicked_layer = None;
+        self.sync_layout();
     }
 
     fn maximize_requested(&mut self, surface: &ToplevelSurface, maximize: bool) {
@@ -179,7 +196,18 @@ impl Winux {
         } else if let Some(unmapped) =
             self.unmapped.iter_mut().find(|unmapped| unmapped.window.toplevel() == Some(surface))
         {
-            unmapped.set_maximized(maximize, self.work_area);
+            unmapped.set_maximized(maximize, self.screen);
+        }
+    }
+
+    fn fullscreen_requested(&mut self, surface: &ToplevelSurface, fullscreen: bool) {
+        if let Some(id) = self.id_for_surface(surface.wl_surface()) {
+            self.set_fullscreen(id, fullscreen);
+            surface.send_configure();
+        } else if let Some(unmapped) =
+            self.unmapped.iter_mut().find(|unmapped| unmapped.window.toplevel() == Some(surface))
+        {
+            unmapped.set_fullscreen(fullscreen, self.screen);
         }
     }
 

@@ -91,6 +91,7 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
                 "j" => 36,
                 "n" => 49,
                 "m" => 50,
+                "f11" => 87,
                 _ => return None,
             };
             Some(Keycode::new(code + 8))

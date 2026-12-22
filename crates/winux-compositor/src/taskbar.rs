@@ -31,14 +31,17 @@ struct Info {
     maximized: bool,
     minimized: bool,
     activated: bool,
+    fullscreen: bool,
 }
 
 impl Info {
-    fn states(&self) -> Vec<u8> {
+    fn states(&self, version: u32) -> Vec<u8> {
         [
             (self.maximized, handle::State::Maximized),
             (self.minimized, handle::State::Minimized),
             (self.activated, handle::State::Activated),
+            // Older taskbars do not know this state.
+            (self.fullscreen && version >= 2, handle::State::Fullscreen),
         ]
         .into_iter()
         .filter(|(set, _)| *set)
@@ -54,8 +57,9 @@ impl Info {
         if old.is_none_or(|old| old.app_id != self.app_id) {
             handle.app_id(self.app_id.clone());
         }
-        if old.is_none_or(|old| old.states() != self.states()) {
-            handle.state(self.states());
+        let states = self.states(handle.version());
+        if old.is_none_or(|old| old.states(handle.version()) != states) {
+            handle.state(states);
         }
         handle.done();
     }
@@ -115,6 +119,7 @@ impl Winux {
                 maximized: self.stack.is_maximized(id),
                 minimized: self.stack.is_minimized(id),
                 activated: focused == Some(id),
+                fullscreen: self.stack.is_fullscreen(id),
             };
             if let Some(entry) = windows.get_mut(&id) {
                 if entry.info != info {
@@ -202,6 +207,8 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, Winux> for WindowId {
             }
             Request::SetMaximized if !state.stack.is_maximized(id) => state.toggle_maximize(id),
             Request::UnsetMaximized if state.stack.is_maximized(id) => state.toggle_maximize(id),
+            Request::SetFullscreen { .. } => state.set_fullscreen(id, true),
+            Request::UnsetFullscreen => state.set_fullscreen(id, false),
             Request::Close => managed.close(),
             _ => {}
         }

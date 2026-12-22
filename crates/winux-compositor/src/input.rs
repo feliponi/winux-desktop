@@ -5,14 +5,16 @@ use smithay::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
         InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
+    desktop::PopupUngrabStrategy,
     input::{
         keyboard::{FilterResult, Keycode, Keysym},
-        pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
+        pointer::{AxisFrame, ButtonEvent, CursorIcon, GrabStartData, MotionEvent},
     },
+    reexports::wayland_server::Resource,
     utils::{Logical, Point, SERIAL_COUNTER},
-    wayland::shell::wlr_layer::Layer,
+    wayland::seat::WaylandFocus,
 };
-use winux_wm::Edges;
+use winux_wm::{Edges, WindowId};
 
 use crate::{
     keybindings::{Action, Mods, action_for},
@@ -149,6 +151,12 @@ impl Winux {
     pub fn on_pointer_motion(&mut self, location: Point<f64, Logical>, time: InputTime) {
         let Some(pointer) = self.seat.get_pointer() else { return };
         let under = self.surface_under(location);
+        if under.is_none() && !pointer.is_grabbed() {
+            self.set_cursor_icon(CursorIcon::Default);
+        }
+        if self.cursor_picture().is_some() {
+            self.queue_redraw();
+        }
         let serial = SERIAL_COUNTER.next_serial();
         pointer.motion(self, under, &MotionEvent { location, serial, time });
         pointer.frame(self);
@@ -162,21 +170,13 @@ impl Winux {
         let serial = SERIAL_COUNTER.next_serial();
         let location = pointer.current_location();
 
-        let was_grabbed = pointer.is_grabbed();
-        let pressed = state == ButtonState::Pressed && !was_grabbed;
-        if pressed
-            && let Some((layer, ..)) =
-                self.layer_surface_under([Layer::Overlay, Layer::Top], location)
+        if state == ButtonState::Pressed {
+            self.dismiss_menu_at(location);
+        }
+        if state == ButtonState::Pressed
+            && !pointer.is_grabbed()
+            && let Some(id) = self.focus_at(location)
         {
-            if layer.can_receive_keyboard_focus() {
-                self.clicked_layer = Some(layer);
-                self.sync_layout();
-            }
-        } else if pressed && let Some(id) = self.window_under(location) {
-            self.clicked_layer = None;
-            self.stack.focus(id);
-            self.sync_layout();
-
             let modifiers = keyboard.modifier_state();
             if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.logo {
                 let start = GrabStartData { focus: None, button, location };
@@ -192,15 +192,38 @@ impl Winux {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
-        if was_grabbed && !pointer.is_grabbed() && self.popups_grabbed {
-            // A menu was dismissed by this click: the keyboard goes back to the window.
-            self.popups_grabbed = false;
-            self.clicked_layer = None;
-            self.sync_layout();
+    }
+
+    /// Closes the open menu if the position belongs to another application. The press then goes on to
+    /// whatever is there.
+    fn dismiss_menu_at(&mut self, location: Point<f64, Logical>) {
+        let Some(menu) = &mut self.menu else { return };
+        let owner = menu.grab.current_grab().and_then(|focus| focus.wl_surface()?.client());
+        let clicked = self.surface_under(location).and_then(|(surface, _)| surface.client());
+        if clicked.is_none() || clicked != owner {
+            if let Some(menu) = &mut self.menu {
+                let _ = menu.grab.ungrab(PopupUngrabStrategy::All);
+            }
+            self.menu_closed();
         }
     }
 
-    fn nearest_corner(&self, id: winux_wm::WindowId, location: Point<f64, Logical>) -> Edges {
+    /// Gives the keyboard to the panel or window at a position, and returns the window.
+    fn focus_at(&mut self, location: Point<f64, Logical>) -> Option<WindowId> {
+        let (front, _) = self.layers();
+        if let Some((layer, ..)) = self.layer_surface_under(front, location) {
+            if layer.can_receive_keyboard_focus() {
+                self.clicked_layer = Some(layer);
+                self.sync_layout();
+            }
+            return None;
+        }
+        let id = self.window_under(location)?;
+        self.activate_window(id);
+        Some(id)
+    }
+
+    fn nearest_corner(&self, id: WindowId, location: Point<f64, Logical>) -> Edges {
         let Some(rect) = self.stack.geometry(id) else { return Edges::default() };
         let left = location.x < f64::from(rect.x) + f64::from(rect.w) / 2.0;
         let top = location.y < f64::from(rect.y) + f64::from(rect.h) / 2.0;

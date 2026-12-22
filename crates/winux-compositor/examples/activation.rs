@@ -1,5 +1,6 @@
 //! Test client for focus requests. Opens the windows `first` and then `second`. The key `c` asks to
-//! activate `first` because of that key press; `v` asks without naming any user input.
+//! activate `first` because of that key press; `v` asks without naming any user input. With the
+//! argument `dialog`, `second` is a dialog of `first`.
 
 use std::os::fd::AsFd;
 
@@ -29,15 +30,17 @@ use wayland_protocols::xdg::{
     },
 };
 
-const SIZE: i32 = 200;
+const FIRST_SIZE: i32 = 400;
+const SECOND_SIZE: i32 = 200;
 const KEY_C: u32 = 46;
 const KEY_V: u32 = 47;
 
 struct App {
     activation: XdgActivationV1,
     seat: WlSeat,
-    buffer: WlBuffer,
+    buffers: Vec<WlBuffer>,
     surfaces: Vec<WlSurface>,
+    toplevels: Vec<XdgToplevel>,
     closed: bool,
 }
 
@@ -46,15 +49,18 @@ fn main() {
     let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
     let qh = queue.handle();
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
-    let file = tempfile(SIZE as u64 * SIZE as u64 * 4);
-    let pool = shm.create_pool(file.as_fd(), SIZE * SIZE * 4, &qh, ());
+    let file = tempfile(FIRST_SIZE as u64 * FIRST_SIZE as u64 * 4);
+    let pool = shm.create_pool(file.as_fd(), FIRST_SIZE * FIRST_SIZE * 4, &qh, ());
     let seat: WlSeat = globals.bind(&qh, 1..=7, ()).unwrap();
     seat.get_keyboard(&qh, ());
     let mut app = App {
         activation: globals.bind(&qh, 1..=1, ()).expect("no activation protocol"),
         seat,
-        buffer: pool.create_buffer(0, SIZE, SIZE, SIZE * 4, Format::Xrgb8888, &qh, ()),
+        buffers: [FIRST_SIZE, SECOND_SIZE]
+            .map(|size| pool.create_buffer(0, size, size, size * 4, Format::Xrgb8888, &qh, ()))
+            .into(),
         surfaces: Vec::new(),
+        toplevels: Vec::new(),
         closed: false,
     };
     for name in ["first", "second"] {
@@ -81,8 +87,14 @@ fn open(app: &mut App, globals: &GlobalList, qh: &QueueHandle<App>, name: &str) 
     let toplevel = shell.get_xdg_surface(&surface, qh, surface.clone()).get_toplevel(qh, ());
     toplevel.set_app_id(name.into());
     toplevel.set_title(name.into());
+    if let Some(first) = app.toplevels.first()
+        && std::env::args().nth(1).as_deref() == Some("dialog")
+    {
+        toplevel.set_parent(Some(first));
+    }
     surface.commit();
     app.surfaces.push(surface);
+    app.toplevels.push(toplevel);
 }
 
 impl Dispatch<XdgSurface, WlSurface> for App {
@@ -96,7 +108,8 @@ impl Dispatch<XdgSurface, WlSurface> for App {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
-            surface.attach(Some(&app.buffer), 0, 0);
+            let index = app.surfaces.iter().position(|other| other == surface).unwrap();
+            surface.attach(Some(&app.buffers[index]), 0, 0);
             surface.commit();
         }
     }

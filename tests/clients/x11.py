@@ -1,4 +1,4 @@
-"""X11 test client. Prints what reaches it. `c` copies text, `v` prints the clipboard."""
+"""X11 test client. Prints what reaches it. `c` copies text, `v` prints the clipboard, `e` toggles fullscreen."""
 
 import tkinter
 
@@ -22,6 +22,8 @@ def on_key(event):
     if event.keysym == "c":
         root.clipboard_clear()
         root.clipboard_append("x11-text")
+    elif event.keysym == "e":
+        root.attributes("-fullscreen", not root.attributes("-fullscreen"))
     elif event.keysym == "v":
         say("clipboard", paste())
 

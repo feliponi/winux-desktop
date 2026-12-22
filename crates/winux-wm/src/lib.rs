@@ -6,4 +6,4 @@ mod stack;
 
 pub use geometry::{Edges, Rect, WindowId, restore_under_pointer};
 pub use resize::{limit_resize, resize};
-pub use stack::WindowStack;
+pub use stack::{Screen, WindowStack};

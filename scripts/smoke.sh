@@ -25,6 +25,14 @@ has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 # script <log> <lines>: writes an input script beside the log and prints its path.
 # Times are milliseconds after the first window appears.
 script() { printf '%s\n' "$2" >"${1%.log}.input"; echo "${1%.log}.input"; }
+# pixel <ppm> <x> <y>: prints the color in hexadecimal.
+pixel() {
+    python3 -I -c 'import sys
+data = open(sys.argv[1], "rb").read(); x, y = map(int, sys.argv[2:])
+header = data.index(b"\n") + 1; width = int(data.split()[1])
+print(data[header + (y * width + x) * 3:][:3].hex())' "$@"
+}
+
 # layout <log> <n>: sets x y w h maximized from the nth "layout" line.
 layout() {
     local line; line=$(grep -o 'layout app_id=.*' "$1" | sed -n "$2p")
@@ -420,6 +428,75 @@ case_activation() {
     layout "$1" 2 && expect "the second window in front" '[ $focused = true ]' &&
         layout "$1" 4 && expect "no change without user input" '[ $focused = true ]' &&
         grep -o 'layout app_id=.*' "$1" | tail -1 | grep -q 'app_id=first .*keyboard=true' || { echo "the first window did not come to the front"; return 1; }
+}
+
+# Fullscreen covers panels too, and leaving it restores the window.
+case_fullscreen() {
+    run "$1" --command "$BAR & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+'600 state
+700 key f11
+1300 state
+1400 screenshot target/smoke/case_fullscreen.ppm
+1500 key f11
+2100 state')" || return 1
+    layout "$1" 1 && local w0=$w h0=$h && layout "$1" 2 &&
+        expect "a window covering the screen" '[ $x,$y,$w,$h = 0,0,1280,800 ]' &&
+        layout "$1" 3 && expect "the old size below the bar" '[ $y = 40 ] && [ $w = $w0 ] && [ $h = $h0 ]' &&
+        expect "no bar in the picture" '[ "$(pixel target/smoke/case_fullscreen.ppm 700 10)" != 2060c0 ]'
+}
+
+case_fullscreen_x11() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+'600 key e
+1500 state
+1600 key e
+2500 state')" || return 1
+    layout "$1" 1 && expect "a window covering the screen" '[ $x,$y,$w,$h = 0,0,1280,800 ]' && has "$1" "tk: size 1280x" &&
+        layout "$1" 2 && expect "the old size" '[ $w = 300 ]'
+}
+
+# A dialog opens in the middle of its window.
+case_dialog() {
+    run "$1" --command "$EXAMPLES/activation dialog" --input-script "$(script "$1" '600 state')" || return 1
+    layout "$1" 2 && expect "a centered dialog" '[ $x,$y,$w = 100,100,200 ]'
+}
+
+# Applications choose the pointer's shape, by name or by picture.
+case_cursor() {
+    run "$1" --command "foot & exec python3 tests/clients/x11.py" --input-script "$(script "$1" \
+'1500 move 650 450
+2000 move 150 150
+2300 screenshot target/smoke/case_cursor.ppm
+2500 move 1200 700')" || return 1
+    has "$1" "cursor=text" && has "$1" "cursor=picture" && has "$1" "cursor=default"
+}
+
+# The click that closes a menu also reaches the window that was clicked.
+case_menu_click_through() {
+    run "$1" --command "$BAR & foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+'1500 state
+1600 move 900 20
+1700 press left
+1750 release left
+2200 move 10 200
+2300 press left
+2350 release left
+2800 state')" || return 1
+    layout "$1" 2 && expect "two on top first" '[ $focused = true ]' && has "$1" "bar: popup done" &&
+        grep -o 'layout app_id=.*' "$1" | tail -1 | grep -q 'app_id=one .*keyboard=true' || { echo "the clicked window did not get the keyboard"; return 1; }
+}
+
+# An X11 application cannot take over a drag that began in another window.
+case_x11_foreign_drag() {
+    run "$1" --command "foot & exec python3 tests/clients/x11_grabber.py" --input-script "$(script "$1" \
+'600 state
+1000 move 500 400
+1050 press left
+2600 move 700 500
+2700 release left
+3000 state')" || return 1
+    has "$1" "grabber: asked to be moved" &&
+        [ "$(grep -o 'app_id=Grabber x=[0-9]* y=[0-9]*' "$1" | sort -u | wc -l)" = 1 ] || { echo "the X11 window moved"; return 1; }
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

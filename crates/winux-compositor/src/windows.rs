@@ -8,9 +8,13 @@ use smithay::{
         wayland_server::protocol::wl_surface::WlSurface,
     },
     utils::{Logical, Point, SERIAL_COUNTER, Size},
-    wayland::{compositor::with_states, seat::WaylandFocus, shell::xdg::SurfaceCachedState},
+    wayland::{
+        compositor::with_states,
+        seat::WaylandFocus,
+        shell::xdg::{SurfaceCachedState, ToplevelState},
+    },
 };
-use winux_wm::{Edges, Rect, WindowId};
+use winux_wm::{Edges, Rect, Screen, WindowId};
 
 use crate::{
     focus::KeyboardFocus,
@@ -26,30 +30,46 @@ use crate::{
 pub struct Unmapped {
     pub window: Window,
     maximize: bool,
+    fullscreen: bool,
 }
 
 impl Unmapped {
     pub fn new(window: Window) -> Self {
-        Self { window, maximize: false }
+        Self { window, maximize: false, fullscreen: false }
     }
 
-    /// Records a request made before the window is shown, so its first frame has the right size.
-    pub fn set_maximized(&mut self, maximize: bool, area: Rect) {
+    pub fn set_maximized(&mut self, maximize: bool, screen: Screen) {
         self.maximize = maximize;
+        self.configure(screen);
+    }
+
+    pub fn set_fullscreen(&mut self, fullscreen: bool, screen: Screen) {
+        self.fullscreen = fullscreen;
+        self.configure(screen);
+    }
+
+    /// Passes on a request made before the window is shown, so its first frame has the right size.
+    fn configure(&self, screen: Screen) {
         if let Some(toplevel) = self.window.toplevel() {
             toplevel.with_pending_state(|state| {
-                if maximize {
-                    state.states.set(xdg_toplevel::State::Maximized);
-                    state.size = Some((area.w, area.h).into());
-                } else {
-                    state.states.unset(xdg_toplevel::State::Maximized);
-                    state.size = None;
-                }
+                set_state(state, xdg_toplevel::State::Maximized, self.maximize);
+                set_state(state, xdg_toplevel::State::Fullscreen, self.fullscreen);
+                let area = if self.fullscreen { screen.full } else { screen.work_area };
+                let fixed = self.maximize || self.fullscreen;
+                state.size = fixed.then(|| (area.w, area.h).into());
             });
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_configure();
             }
         }
+    }
+}
+
+fn set_state(state: &mut ToplevelState, flag: xdg_toplevel::State, enabled: bool) {
+    if enabled {
+        state.states.set(flag);
+    } else {
+        state.states.unset(flag);
     }
 }
 
@@ -100,11 +120,13 @@ impl Managed {
         ((min.w, min.h), (unlimited(max.w), unlimited(max.h)))
     }
 
-    fn configure(&self, rect: Rect, maximized: bool, activated: bool) {
+    fn configure(&self, rect: Rect, maximized: bool, fullscreen: bool, activated: bool) {
         self.window.set_activated(activated);
         if let Some(surface) = self.window.x11_surface() {
-            if let Err(err) =
-                surface.set_hidden(false).and_then(|()| surface.set_maximized(maximized))
+            if let Err(err) = surface
+                .set_hidden(false)
+                .and_then(|()| surface.set_maximized(maximized))
+                .and_then(|()| surface.set_fullscreen(fullscreen))
             {
                 tracing::debug!(%err, "could not update X11 window state");
             }
@@ -118,17 +140,11 @@ impl Managed {
         }
         let Some(toplevel) = self.window.toplevel() else { return };
         toplevel.with_pending_state(|state| {
-            for (flag, enabled) in [
-                (xdg_toplevel::State::Maximized, maximized),
-                (xdg_toplevel::State::Resizing, self.resizing),
-            ] {
-                if enabled {
-                    state.states.set(flag);
-                } else {
-                    state.states.unset(flag);
-                }
-            }
-            let size = if maximized { Some((rect.w, rect.h)) } else { self.size_request };
+            set_state(state, xdg_toplevel::State::Maximized, maximized);
+            set_state(state, xdg_toplevel::State::Fullscreen, fullscreen);
+            set_state(state, xdg_toplevel::State::Resizing, self.resizing);
+            let size =
+                if maximized || fullscreen { Some((rect.w, rect.h)) } else { self.size_request };
             state.size = size.map(Size::from);
         });
         toplevel.send_pending_configure();
@@ -140,6 +156,7 @@ impl Managed {
             toplevel.with_committed_state(|state| {
                 state.is_some_and(|state| {
                     !state.states.contains(xdg_toplevel::State::Maximized)
+                        && !state.states.contains(xdg_toplevel::State::Fullscreen)
                         && state.size == self.size_request.map(Size::from)
                 })
             })
@@ -161,12 +178,12 @@ impl Winux {
     }
 
     pub fn map_window(&mut self, unmapped: Unmapped) {
-        let Unmapped { window, maximize } = unmapped;
-        self.add_window(window, maximize);
+        let Unmapped { window, maximize, fullscreen } = unmapped;
+        self.add_window(window, maximize, fullscreen);
     }
 
     /// Takes charge of a window that is ready to be shown.
-    pub fn add_window(&mut self, window: Window, maximize: bool) {
+    pub fn add_window(&mut self, window: Window, maximize: bool, fullscreen: bool) {
         let (app_id, kind) = match window.x11_surface() {
             Some(surface) => (surface.class(), " x11"),
             None => (app_id(&window), ""),
@@ -175,22 +192,42 @@ impl Winux {
         let id = WindowId(self.next_window_id);
         self.next_window_id += 1;
 
-        let size = if maximize {
-            // The application only knows its maximized size, so choose one to restore to.
-            (self.work_area.w * 2 / 3, self.work_area.h * 2 / 3)
+        let size = if maximize || fullscreen {
+            // The application only knows its size on the whole screen, so choose one to restore to.
+            (self.screen.work_area.w * 2 / 3, self.screen.work_area.h * 2 / 3)
         } else {
             window.geometry().size.into()
         };
-        self.stack.add(id, size);
+        let parent = self.parent_of(&window);
+        self.stack.add(id, size, parent);
         self.clicked_layer = None;
         let managed = Managed { window, app_id, size_request: None, resize: None, resizing: false };
         self.windows.insert(id, managed);
         if maximize {
             self.toggle_maximize(id);
         }
+        if fullscreen {
+            self.set_fullscreen(id, true);
+        }
         self.sync_layout();
         #[cfg(feature = "test-input")]
         self.start_script();
+    }
+
+    /// The window that a dialog belongs to.
+    fn parent_of(&self, window: &Window) -> Option<WindowId> {
+        match window.underlying_surface() {
+            WindowSurface::Wayland(toplevel) => self.id_for_surface(&toplevel.parent()?),
+            WindowSurface::X11(surface) => {
+                let parent = surface.is_transient_for()?;
+                let is_parent = |window: &Window| {
+                    window.x11_surface().is_some_and(|surface| surface.window_id() == parent)
+                };
+                let (&id, _) =
+                    self.windows.iter().find(|(_, managed)| is_parent(&managed.window))?;
+                Some(id)
+            }
+        }
     }
 
     pub fn remove_window(&mut self, id: WindowId) -> Option<Window> {
@@ -203,9 +240,28 @@ impl Winux {
     }
 
     pub fn toggle_maximize(&mut self, id: WindowId) {
-        let Some(rect) = self.stack.toggle_maximize(id) else { return };
+        self.stack.toggle_maximize(id);
+        self.restore_size(id);
+    }
+
+    pub fn set_fullscreen(&mut self, id: WindowId, fullscreen: bool) {
+        if self.stack.is_fullscreen(id) != fullscreen {
+            self.stack.set_fullscreen(id, fullscreen);
+            self.restore_size(id);
+        }
+    }
+
+    /// Whether the window fills the screen, so that its application has no say in the size.
+    pub fn has_fixed_size(&self, id: WindowId) -> bool {
+        self.stack.is_maximized(id) || self.stack.is_fullscreen(id)
+    }
+
+    /// Asks a window that does not fill the screen any more for the size it had before.
+    fn restore_size(&mut self, id: WindowId) {
+        let Some(rect) = self.stack.geometry(id) else { return };
+        let fixed = self.has_fixed_size(id);
         if let Some(managed) = self.windows.get_mut(&id)
-            && !self.stack.is_maximized(id)
+            && !fixed
         {
             managed.size_request = Some((rect.w, rect.h));
             managed.resize = None;
@@ -238,6 +294,7 @@ impl Winux {
 
     /// Follows the size an application actually drew.
     pub fn window_committed(&mut self, id: WindowId) {
+        let fixed = self.has_fixed_size(id);
         let Some(managed) = self.windows.get_mut(&id) else { return };
         // The size of an X11 window is set by us, not by what it draws.
         let Some(toplevel) = managed.window.toplevel() else { return };
@@ -248,7 +305,7 @@ impl Winux {
             }
             return;
         }
-        let Some(before) = self.stack.geometry(id).filter(|_| !self.stack.is_maximized(id)) else {
+        let Some(before) = self.stack.geometry(id).filter(|_| !fixed) else {
             return;
         };
         let answered = managed.answers_last_request();
@@ -278,10 +335,13 @@ impl Winux {
     pub fn update_work_area(&mut self) {
         let zone = layer_map_for_output(&self.output).non_exclusive_zone();
         let area = Rect::new(zone.loc.x, zone.loc.y, zone.size.w, zone.size.h);
-        if area != self.work_area {
+        let output = self.space.output_geometry(&self.output).unwrap_or_default();
+        let full = Rect::new(output.loc.x, output.loc.y, output.size.w, output.size.h);
+        let screen = Screen { full, work_area: area };
+        if screen != self.screen {
             tracing::info!("work_area={},{},{},{}", area.x, area.y, area.w, area.h);
-            self.work_area = area;
-            self.stack.set_work_area(area);
+            self.screen = screen;
+            self.stack.set_screen(screen);
             self.sync_layout();
         }
     }
@@ -309,7 +369,9 @@ impl Winux {
             else {
                 continue;
             };
-            managed.configure(rect, self.stack.is_maximized(id), focused == Some(id));
+            let maximized = self.stack.is_maximized(id);
+            let fullscreen = self.stack.is_fullscreen(id);
+            managed.configure(rect, maximized, fullscreen, focused == Some(id));
             self.space.map_element(managed.window.clone(), (rect.x, rect.y), false);
         }
 

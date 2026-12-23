@@ -25,6 +25,7 @@ pub enum Action {
     FocusNext,
     Quit,
     ToggleStart,
+    ToggleQuickSettings,
     /// Choose the next window, or the previous one.
     Switch {
         back: bool,
@@ -39,6 +40,8 @@ pub enum Action {
     Mute {
         microphone: bool,
     },
+    /// Closes the open menu of a panel.
+    CloseMenu,
     /// Keeps a key from applications.
     Nothing,
 }
@@ -54,6 +57,7 @@ pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
     if mods == (Mods { alt: true, ..Mods::default() }) {
         return match key {
             Keysym::s => Some(Action::ToggleStart),
+            Keysym::a => Some(Action::ToggleQuickSettings),
             Keysym::q => Some(Action::Switch { back: false }),
             _ => None,
         };
@@ -139,9 +143,10 @@ mod tests {
     }
 
     #[test]
-    fn alt_s_opens_start() {
+    fn alt_opens_menus() {
         let alt = Mods { alt: true, ..Mods::default() };
         assert_eq!(action_for(alt, Keysym::s), Some(Action::ToggleStart));
+        assert_eq!(action_for(alt, Keysym::a), Some(Action::ToggleQuickSettings));
         assert_eq!(action_for(alt, Keysym::q), Some(Action::Switch { back: false }));
     }
 

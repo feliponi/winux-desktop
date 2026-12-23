@@ -8,7 +8,9 @@ use iced::{
 pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
 pub const ACCENT: Color = Color::from_rgb8(0x0a, 0x5f, 0xb4);
 pub const FAINT: Color = Color::from_rgb8(0x8a, 0x8a, 0x8a);
-const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
+pub const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
+/// The accent, thinned enough to write on.
+const LIGHT: Color = Color::from_rgb8(0xcf, 0xe2, 0xf5);
 const LINE: Color = Color::from_rgb8(0xcf, 0xd5, 0xde);
 
 pub fn bar(_: &iced::Theme) -> container::Style {
@@ -33,6 +35,14 @@ pub fn filled(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(color)),
         border: Border { radius: 2.0.into(), ..Border::default() },
+        ..container::Style::default()
+    }
+}
+
+pub fn dot(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(ACCENT)),
+        border: Border { radius: 4.0.into(), ..Border::default() },
         ..container::Style::default()
     }
 }
@@ -86,6 +96,39 @@ pub fn switch(_: &iced::Theme, status: toggler::Status) -> toggler::Style {
     }
 }
 
+/// Something that is on or off.
+pub fn tile(on: bool) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(if on { LIGHT } else { Color::WHITE })),
+        text_color: Some(TEXT),
+        border: Border { color: if on { ACCENT } else { LINE }, width: 1.0, radius: 6.0.into() },
+        ..container::Style::default()
+    }
+}
+
+/// A button on something that has a shape already.
+pub fn bare(_: &iced::Theme, status: button::Status) -> button::Style {
+    let shade = match status {
+        button::Status::Active | button::Status::Disabled => 0.0,
+        button::Status::Hovered => 0.05,
+        button::Status::Pressed => 0.12,
+    };
+    button::Style {
+        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, shade))),
+        text_color: TEXT,
+        border: Border { radius: 6.0.into(), ..Border::default() },
+        ..button::Style::default()
+    }
+}
+
+/// One of several answers.
+pub fn choice_button(theme: &iced::Theme, status: button::Status) -> button::Style {
+    button::Style {
+        border: Border { color: LINE, width: 1.0, radius: 5.0.into() },
+        ..bare(theme, status)
+    }
+}
+
 /// A button that does something at once.
 pub fn action(_: &iced::Theme, status: button::Status) -> button::Style {
     let light = match status {
@@ -130,5 +173,33 @@ pub fn flat(selected: bool) -> impl Fn(&iced::Theme, button::Status) -> button::
             shadow: Shadow { color: Color::TRANSPARENT, offset: Vector::ZERO, blur_radius: 0.0 },
             snap: true,
         }
+    }
+}
+
+/// A group on a page.
+pub fn card(_: &iced::Theme) -> container::Style {
+    container::Style {
+        border: Border { color: LINE, width: 1.0, radius: 8.0.into() },
+        ..container::Style::default()
+    }
+}
+
+pub fn warning(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::from_rgb8(0xfd, 0xe7, 0xe4))),
+        border: Border {
+            color: Color::from_rgb8(0xc4, 0x2b, 0x1c),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+pub fn swatch([red, green, blue]: [u8; 3]) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(Color::from_rgb8(red, green, blue))),
+        border: Border { radius: 4.0.into(), ..Border::default() },
+        ..container::Style::default()
     }
 }

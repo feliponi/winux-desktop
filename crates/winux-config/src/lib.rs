@@ -2,13 +2,21 @@
 
 use std::{
     error::Error,
-    fs,
-    io::{self, ErrorKind},
+    fs::{self, File, OpenOptions},
+    io::{self, ErrorKind, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
+use rustix::fs::FlockOperation;
 use serde::{Deserialize, Deserializer, de};
-use toml_edit::{Array, DocumentMut, Item, Table, value};
+use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
+
+mod watch;
+
+pub use watch::watch;
+
+pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -68,7 +76,7 @@ impl Default for Color {
 }
 
 impl<'de> Deserialize<'de> for Color {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         text.strip_prefix('#')
             .filter(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -92,7 +100,7 @@ pub fn default_path() -> Option<PathBuf> {
 
 impl Config {
     /// Reads the settings. A missing file gives the defaults; a mistake in it is an error.
-    pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
+    pub fn load(path: &Path) -> Result<Self> {
         Ok(toml_edit::de::from_str(&read(path)?)?)
     }
 
@@ -112,32 +120,106 @@ pub fn save_pin(
     id: &str,
     pinned: bool,
     is_installed: impl Fn(&str) -> bool,
-) -> Result<Vec<String>, Box<dyn Error>> {
-    let text = read(path)?;
-    // With a mistake anywhere, the defaults are in use, and they must not replace the user's list.
-    let mut list = toml_edit::de::from_str::<Config>(&text)?.taskbar.pinned;
-    let mut document: DocumentMut = text.parse()?;
-    let taskbar = document.entry("taskbar").or_insert(Item::Table(Table::new()));
-    let taskbar = taskbar.as_table_like_mut().ok_or("`taskbar` is not a table")?;
-    if !taskbar.contains_key("pinned") {
-        list.retain(|id| is_installed(id));
-    }
-    list.retain(|other| other != id);
-    if pinned {
-        list.push(id.into());
-    }
-    taskbar.insert("pinned", value(list.iter().collect::<Array>()));
+) -> Result<Vec<String>> {
+    edit(path, "taskbar", |taskbar, config| {
+        let mut list = config.taskbar.pinned;
+        if !taskbar.contains_key("pinned") {
+            list.retain(|id| is_installed(id));
+        }
+        list.retain(|other| other != id);
+        if pinned {
+            list.push(id.into());
+        }
+        set(taskbar, "pinned", list.iter().collect::<Array>());
+        list
+    })
+}
 
+pub fn save_alignment(path: &Path, alignment: Alignment) -> Result<()> {
+    let name = match alignment {
+        Alignment::Center => "center",
+        Alignment::Left => "left",
+    };
+    edit(path, "taskbar", |taskbar, _| set(taskbar, "alignment", name))
+}
+
+pub fn save_wallpaper(path: &Path, wallpaper: &Wallpaper) -> Result<()> {
+    let image = match &wallpaper.image {
+        Some(image) => Some(image.to_str().ok_or("the path is not valid text")?),
+        None => None,
+    };
+    let Color([red, green, blue]) = wallpaper.color;
+    edit(path, "wallpaper", |table, _| {
+        match image {
+            Some(image) => set(table, "image", image),
+            None => {
+                table.remove("image");
+            }
+        }
+        set(table, "color", format!("#{red:02x}{green:02x}{blue:02x}"));
+    })
+}
+
+/// Changes one table of the file and keeps the rest as the user wrote it.
+fn edit<T>(
+    path: &Path,
+    table: &str,
+    change: impl FnOnce(&mut dyn TableLike, Config) -> T,
+) -> Result<T> {
     // Replace the file in one step: an interruption must not leave half of it. If it is a link,
     // keep the link and replace what it points to.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.into());
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+    let path = &resolve(path);
+    let dir = path.parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(dir)?;
+    // The interface and the settings application must not undo each other's changes. Not every
+    // file system can do this.
+    let lock = File::open(dir)?;
+    if let Err(err) = rustix::fs::flock(&lock, FlockOperation::LockExclusive) {
+        tracing::debug!("cannot lock {}: {err}", dir.display());
     }
-    let new = path.with_extension("toml.new");
-    fs::write(&new, document.to_string())?;
+    let text = read(path)?;
+    // With a mistake anywhere, the defaults are in use, and they must not replace what is there.
+    let config = toml_edit::de::from_str(&text)?;
+    let mut document: DocumentMut = text.parse()?;
+    let item = document.entry(table).or_insert(Item::Table(Table::new()));
+    let item = item.as_table_like_mut().ok_or_else(|| format!("`{table}` is not a table"))?;
+    let result = change(item, config);
+
+    let new = path.with_extension(format!("toml.{}", std::process::id()));
+    let _ = fs::remove_file(&new);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    let old = fs::metadata(path).ok();
+    if old.is_some() {
+        options.mode(0o600);
+    }
+    let mut file = options.open(&new)?;
+    file.write_all(document.to_string().as_bytes())?;
+    if let Some(old) = old {
+        file.set_permissions(old.permissions())?;
+    }
     fs::rename(new, path)?;
-    Ok(list)
+    Ok(result)
+}
+
+/// Where a link leads, even if there is nothing yet.
+fn resolve(path: &Path) -> PathBuf {
+    let mut path = path.to_path_buf();
+    // Links may go in circles.
+    for _ in 0..8 {
+        let Ok(target) = fs::read_link(&path) else { break };
+        path = path.parent().unwrap_or(Path::new("/")).join(target);
+    }
+    path
+}
+
+/// Keeps a comment behind the old value.
+fn set(table: &mut dyn TableLike, key: &str, new: impl Into<Value>) {
+    let mut new = new.into();
+    if let Some(old) = table.get(key).and_then(Item::as_value) {
+        *new.decor_mut() = old.decor().clone();
+    }
+    table.insert(key, Item::Value(new));
 }
 
 fn read(path: &Path) -> io::Result<String> {

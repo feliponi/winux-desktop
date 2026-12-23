@@ -5,10 +5,11 @@ mod bluetooth;
 mod icons;
 mod layout;
 mod network;
+mod notifications;
+mod quick;
 mod recent;
 mod start;
 mod status;
-mod style;
 mod switcher;
 mod taskbar;
 mod tasks;
@@ -40,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let connection = Connection::connect_to_env()?;
     let (control, windows) = wayland::start_thread(connection.clone(), config.wallpaper.clone())?;
     let (updates, system_updates) = iced::futures::channel::mpsc::unbounded();
-    let system = winux_system::start(move |update| {
+    let system = winux_system::start(winux_system::Receive::Notifications, move |update| {
         let _ = updates.unbounded_send(update);
     })?;
     let (shell_broadcast, screens) = shell::channel();
@@ -57,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .subscription(Shell::subscription)
         .style(|_, _| iced::theme::Style {
             background_color: iced::Color::TRANSPARENT,
-            text_color: style::TEXT,
+            text_color: winux_ui::style::TEXT,
         })
         .settings(Settings {
             // Every screen gets its own taskbar once it is known.

@@ -19,6 +19,10 @@ pub enum Event {
     ToggleStart {
         output: String,
     },
+    /// The key for the quick settings was pressed.
+    ToggleQuickSettings {
+        output: String,
+    },
     /// The user is choosing a window. Sent again after every change.
     Switcher {
         windows: Vec<SwitcherWindow>,

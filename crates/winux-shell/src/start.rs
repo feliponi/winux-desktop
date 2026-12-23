@@ -11,10 +11,11 @@ use iced_exwlshell::reexport::{
 };
 use winux_apps::App;
 
+use winux_ui::style;
+
 use crate::{
     app::{Bar, Message, Shell},
     layout::BAR,
-    style,
 };
 
 /// Names of widgets, for giving them the keyboard and scrolling them.

@@ -78,3 +78,101 @@ fn pinning_does_not_overwrite_a_file_with_a_mistake() {
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
     }
 }
+
+#[test]
+fn changes_keep_comments_and_other_values() {
+    let text = "# mine\n[taskbar]\nalignment = \"left\" # not centered\npinned = [\"a\"]\n";
+    let path = file("changes", Some(text));
+    save_alignment(&path, Alignment::Center).unwrap();
+    let image = Some("/a b/\"c\".png".into());
+    let wallpaper = Wallpaper { image, color: Color([1, 2, 255]) };
+    save_wallpaper(&path, &wallpaper).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(&text.replace("\"left\"", "\"center\"")), "{saved}");
+    assert_eq!(Config::load(&path).unwrap().wallpaper, wallpaper);
+    save_wallpaper(&path, &Wallpaper::default()).unwrap();
+    assert_eq!(Config::load(&path).unwrap().wallpaper, Wallpaper::default());
+}
+
+#[test]
+fn changes_of_the_file_are_reported() {
+    use std::{sync::mpsc, time::Duration};
+    let path = file("watch", None);
+    let (send, changes) = mpsc::channel();
+    watch(path.clone(), Config::default(), move |config| {
+        send.send(config.taskbar.alignment).unwrap()
+    })
+    .unwrap();
+    save_alignment(&path, Alignment::Left).unwrap();
+    let wait = Duration::from_secs(5);
+    assert_eq!(changes.recv_timeout(wait), Ok(Alignment::Left));
+    // A mistake changes nothing, and neither does another file.
+    fs::write(&path, "[taskbar").unwrap();
+    fs::write(path.with_extension("other"), "").unwrap();
+    assert!(changes.recv_timeout(Duration::from_millis(400)).is_err());
+    fs::remove_file(&path).unwrap();
+    assert_eq!(changes.recv_timeout(wait), Ok(Alignment::Center));
+}
+
+#[test]
+fn changes_of_folders_and_links_are_noticed() {
+    use std::{os::unix::fs::symlink, sync::mpsc, time::Duration};
+    let path = file("links", None);
+    let dir = path.with_extension("dir");
+    let _ = fs::remove_dir_all(&dir);
+    let link = dir.join("config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "taskbar.alignment = \"left\"").unwrap();
+    let (send, changes) = mpsc::channel();
+    watch(link.clone(), Config::default(), move |config| {
+        send.send(config.taskbar.alignment).unwrap();
+    })
+    .unwrap();
+    let wait = Duration::from_secs(5);
+    let next = || changes.recv_timeout(wait).unwrap();
+    symlink(&path, &link).unwrap();
+    assert_eq!(next(), Alignment::Left);
+    save_alignment(&path, Alignment::Center).unwrap();
+    assert_eq!(next(), Alignment::Center);
+    fs::remove_dir_all(&dir).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    save_alignment(&link, Alignment::Left).unwrap();
+    assert_eq!(next(), Alignment::Left);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn links_and_permissions_stay() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let path = file("target", None);
+    let link = path.with_extension("link");
+    let _ = fs::remove_file(&link);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    symlink(path.file_name().unwrap(), &link).unwrap();
+    save_alignment(&link, Alignment::Left).unwrap();
+    assert!(link.is_symlink());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    save_alignment(&link, Alignment::Center).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(Config::load(&path).unwrap().taskbar.alignment, Alignment::Center);
+    fs::remove_file(link).unwrap();
+}
+
+#[test]
+fn writers_do_not_undo_each_other() {
+    let path = file("together", None);
+    let pin = |name: &'static str| {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            for number in 0..20 {
+                save_pin(&path, &format!("{name}{number}"), true, installed).unwrap();
+            }
+        })
+    };
+    for thread in [pin("a"), pin("b")] {
+        thread.join().unwrap();
+    }
+    let pinned = Config::load(&path).unwrap().taskbar.pinned;
+    let ours = pinned.iter().filter(|id| id.starts_with(['a', 'b']) && id.len() <= 3);
+    assert_eq!(ours.count(), 40);
+}

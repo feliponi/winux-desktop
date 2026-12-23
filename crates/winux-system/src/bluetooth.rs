@@ -10,13 +10,13 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::{
     sync::{Mutex, mpsc::UnboundedReceiver},
     time::sleep,
 };
 use zbus::{
-    Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant,
+    Connection, MatchRule, Message, OwnedObjectPath, Variant,
     fdo::{ManagedObjects, ObjectManagerProxy},
     message::Type,
     proxy,
@@ -26,13 +26,12 @@ use crate::{
     network::Link,
     objects::{flag, has, property},
     service,
+    signals::Signals,
 };
 
 const SERVICE: &str = "org.bluez";
 const I_ADAPTER: &str = "org.bluez.Adapter1";
 const I_DEVICE: &str = "org.bluez.Device1";
-/// Changes come in groups. Wait this long for the rest of one.
-const GROUP: Duration = Duration::from_millis(100);
 /// Time for an adapter to come back after it was unblocked.
 const UNBLOCKED: Duration = Duration::from_millis(500);
 
@@ -108,7 +107,7 @@ async fn watch(
     report: &dyn Fn(Option<Bluetooth>),
 ) -> zbus::Result<()> {
     let rule = MatchRule::builder().msg_type(Type::Signal).sender(SERVICE).build()?;
-    let mut signals = MessageStream::for_match_rule(rule, bus, None).await?;
+    let mut signals = Signals::listen(bus, rule, |message| matters(message)?.then_some(())).await?;
     let objects = ObjectManagerProxy::builder(bus).destination(SERVICE).path("/").build().await?;
     // Connecting may take half a minute, and must not hold up the rest.
     let mut calls = FuturesUnordered::<Pin<Box<dyn Future<Output = Call> + Send>>>::new();
@@ -171,23 +170,12 @@ async fn watch(
                     }
                 }
             }
-            more = relevant(&mut signals) => {
+            more = signals.next() => {
                 if more.is_none() {
                     return Ok(());
                 }
-                sleep(GROUP).await;
-                while let Some(Some(_)) = signals.next().now_or_never() {}
                 known = objects.get_managed_objects().await?;
             }
-        }
-    }
-}
-
-/// Waits for a signal that matters. `None` at the end.
-async fn relevant(signals: &mut MessageStream) -> Option<()> {
-    loop {
-        if signals.next().await?.is_ok_and(|message| matters(&message) == Some(true)) {
-            return Some(());
         }
     }
 }

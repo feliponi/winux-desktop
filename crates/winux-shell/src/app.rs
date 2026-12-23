@@ -24,17 +24,22 @@ use winux_config::{Alignment, Config};
 use winux_system::{
     System, Update,
     bluetooth::{self, Bluetooth},
-    network::{self, Network, Password},
+    network::{self, Network},
     sound::{Kind, Request, Sound},
 };
 
+use winux_ui::{network::NetworkView, sound::SoundView};
+
 use crate::{
     bluetooth::BluetoothView,
+    icons::SETTINGS,
     layout::BAR,
-    network::{NetworkMenu, NetworkView},
+    network::NetworkMenu,
+    notifications::{Action as NotificationAction, Notifications},
+    quick::{QuickMenu, Symbols},
     recent,
     start::{self, Start},
-    status::{BatteryView, SoundView},
+    status::{self, BatteryView},
     switcher::Switcher,
     taskbar::{ItemMenu, Menu, Popup},
     tasks::{self, Click, Item, Window},
@@ -47,7 +52,7 @@ const STEP: i8 = 5;
 pub struct Shell {
     pub config: Config,
     config_path: Option<PathBuf>,
-    control: Control,
+    pub control: Control,
     screens: ShellReceiver,
     pub apps: Vec<App>,
     pub icons: HashMap<String, image::Handle>,
@@ -56,9 +61,13 @@ pub struct Shell {
     /// What the taskbar shows; follows from the fields above.
     pub items: Vec<Item>,
     pub time: DateTime<Local>,
-    system: System,
+    pub system: System,
     pub battery: Option<BatteryView>,
     pub sound: Option<SoundView>,
+    pub brightness: Option<u8>,
+    pub symbols: Symbols,
+    pub quick_menu: Option<QuickMenu>,
+    pub notifications: Notifications,
     pub bluetooth: Option<BluetoothView>,
     pub network: Option<NetworkView>,
     pub network_menu: Option<NetworkMenu>,
@@ -86,6 +95,8 @@ pub struct Bar {
 #[to_exwlshell_message]
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The settings file was changed.
+    Config(Config),
     Windows(Vec<Window>),
     Apps(Vec<App>),
     /// An icon was loaded, by its name.
@@ -93,16 +104,18 @@ pub enum Message {
     Tick,
     System(Update),
     Sound(Request),
+    /// The slider for the screen was moved.
+    Brightness(u8),
+    /// The symbol of the quick settings in this taskbar was clicked.
+    QuickMenu(Id),
+    Notification(NotificationAction),
     Bluetooth(bluetooth::Request),
     /// The Bluetooth symbol in this taskbar was clicked.
     BluetoothMenu(Id),
     Network(network::Request),
     /// The network symbol in this taskbar was clicked.
     NetworkMenu(Id),
-    ChooseNetwork(String),
-    /// The password was changed.
-    Password(Password),
-    SubmitPassword,
+    NetworkPanel(winux_ui::network::Message),
     ScrollVolume(mouse::ScrollDelta),
     /// The loudspeaker in this taskbar was clicked.
     SoundMenu(Id),
@@ -152,6 +165,10 @@ impl Shell {
             system,
             battery: None,
             sound: None,
+            brightness: None,
+            symbols: Symbols::new(),
+            quick_menu: None,
+            notifications: Notifications::default(),
             bluetooth: None,
             network: None,
             network_menu: None,
@@ -168,6 +185,7 @@ impl Shell {
             shell.load_apps(),
             next_minute(),
             compositor(),
+            follow_settings(shell.config_path.clone(), shell.config.clone()),
         ];
         (shell, Task::batch(tasks))
     }
@@ -176,7 +194,11 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
-            if self.start.is_some() || self.network_menu.is_some() {
+            if self.start.is_some()
+                || self.network_menu.is_some()
+                || self.quick_menu.is_some()
+                || self.notifications.panel.is_some()
+            {
                 iced::event::listen_with(menu_input)
             } else {
                 Subscription::none()
@@ -190,7 +212,10 @@ impl Shell {
         let pinned = self.config.taskbar.pinned.clone();
         let mut loaded: Vec<String> = self.icons.keys().cloned().collect();
         std::thread::spawn(move || {
-            let apps = winux_apps::load();
+            let mut apps = winux_apps::load();
+            if apps.iter().all(|app| app.id != SETTINGS) {
+                apps.extend(settings_app());
+            }
             if sender.unbounded_send(Message::Apps(apps.clone())).is_err() {
                 return;
             }
@@ -214,6 +239,15 @@ impl Shell {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Config(config) => {
+                tracing::info!("the settings have changed");
+                let old = std::mem::replace(&mut self.config, config);
+                if old.wallpaper != self.config.wallpaper {
+                    self.control.set_wallpaper(self.config.wallpaper.clone());
+                }
+                // The buttons may move.
+                return Task::batch([self.close_popup(), self.refresh_items()]);
+            }
             Message::Windows(windows) => {
                 self.windows = windows;
                 return self.refresh_items();
@@ -230,39 +264,51 @@ impl Shell {
                 return next_minute();
             }
             Message::System(update) => {
-                tracing::debug!("system {update:?}");
-                match update {
-                    Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
-                    // Shown in the quick settings, which do not exist yet.
-                    Update::Brightness(_) => {}
-                    Update::Sound(sound) => return self.on_sound(sound),
-                    Update::Network(network) => return self.on_network(network),
-                    Update::Bluetooth(bluetooth) => return self.on_bluetooth(bluetooth),
+                // What programs tell the user is private.
+                if let Update::Notification(event) = update {
+                    return self.on_notification(event);
                 }
+                tracing::debug!("system {update:?}");
+                let quick = self.quick_height();
+                let task = match update {
+                    Update::Battery(battery) => {
+                        self.battery = battery.map(BatteryView::new);
+                        Task::none()
+                    }
+                    Update::Brightness(percent) => {
+                        self.brightness = percent;
+                        Task::none()
+                    }
+                    Update::Sound(sound) => self.on_sound(sound),
+                    Update::Network(network) => self.on_network(network),
+                    Update::Bluetooth(bluetooth) => self.on_bluetooth(bluetooth),
+                    Update::Notification(_) => Task::none(),
+                };
+                // The panel cannot change its size while it is open.
+                if self.quick_menu.is_some() && self.quick_height() != quick {
+                    return Task::batch([task, self.close_quick()]);
+                }
+                return task;
             }
             Message::Sound(request) => self.system.sound(request),
+            Message::Notification(action) => return self.on_notification_action(action),
+            Message::Brightness(percent) => {
+                // Do not wait for the answer, or the slider would jump back while it is moved.
+                self.brightness = Some(percent);
+                self.system.set_brightness(percent);
+            }
+            Message::QuickMenu(bar) => return self.toggle_quick(bar),
             Message::Bluetooth(request) => self.system.bluetooth(request),
             Message::BluetoothMenu(bar) => return self.open_popup(bar, Menu::Bluetooth),
             Message::Network(request) => self.system.network(request),
             Message::NetworkMenu(bar) => return self.toggle_network(bar),
-            Message::ChooseNetwork(name) => {
-                let network = self.network.as_ref().and_then(|view| view.find(&name));
-                if let (Some(menu), Some(network)) = (&mut self.network_menu, network) {
-                    let (request, task) = menu.choose(network);
+            Message::NetworkPanel(message) => {
+                if let (Some(menu), Some(view)) = (&mut self.network_menu, &self.network) {
+                    let (request, task) = menu.form.update(view, message);
                     if let Some(request) = request {
                         self.system.network(request);
                     }
-                    return task;
-                }
-            }
-            Message::Password(password) => {
-                if let Some(menu) = &mut self.network_menu {
-                    menu.type_password(password);
-                }
-            }
-            Message::SubmitPassword => {
-                if let Some(request) = self.network_menu.as_mut().and_then(NetworkMenu::submit) {
-                    self.system.network(request);
+                    return task.map(Message::NetworkPanel);
                 }
             }
             Message::ScrollVolume(delta) => {
@@ -288,6 +334,10 @@ impl Shell {
             }
             Message::Key(id, key) if self.is_start(id) => return self.on_start_key(key),
             Message::Key(id, Named::Escape) if self.is_network(id) => return self.close_network(),
+            Message::Key(id, Named::Escape) if self.is_quick(id) => return self.close_quick(),
+            Message::Key(id, Named::Escape) if self.notifications.is_panel(id) => {
+                return self.close_notifications();
+            }
             // A click beside the search field takes the keyboard from it.
             Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
             Message::Scrolled(offset) => {
@@ -330,8 +380,14 @@ impl Shell {
         } else if let Some(start) = self.start.as_ref().filter(|start| start.id == id) {
             self.view_start(start)
         } else if let Some(menu) = self.network_menu.as_ref().filter(|menu| menu.id == id) {
-            let view = self.network.as_ref().map(|view| view.view_menu(menu));
+            let view = self.network.as_ref().map(|view| menu.view(view));
             view.unwrap_or_else(|| iced::widget::space().into())
+        } else if let Some(menu) = self.quick_menu.as_ref().filter(|menu| menu.id == id) {
+            self.view_quick(menu)
+        } else if self.notifications.is_panel(id) {
+            self.view_notifications()
+        } else if let Some(banner) = self.view_banner(id) {
+            banner
         } else if let Some(switcher) = self.switcher.as_ref().filter(|it| it.id == id) {
             self.view_switcher(switcher)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
@@ -394,6 +450,10 @@ impl Shell {
                 if self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
                     tasks.push(self.close_network());
                 }
+                if self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
+                    tasks.push(self.close_quick());
+                }
+                tasks.push(self.forget_notifications_on(bar));
                 if let Some(switcher) = self.switcher.take_if(|switcher| switcher.bar == bar) {
                     tasks.push(close(switcher.id));
                 }
@@ -414,6 +474,16 @@ impl Shell {
             window::Event::Closed if self.is_start(id) => self.start = None,
             window::Event::Unfocused if self.is_network(id) => return self.close_network(),
             window::Event::Closed if self.is_network(id) => self.network_menu = None,
+            window::Event::Unfocused if self.is_quick(id) => return self.close_quick(),
+            window::Event::Closed if self.is_quick(id) => self.quick_menu = None,
+            window::Event::Unfocused if self.notifications.is_panel(id) => {
+                return self.close_notifications();
+            }
+            window::Event::Closed
+                if self.notifications.is_panel(id) || self.notifications.has_banner(id) =>
+            {
+                self.on_notification_closed(id);
+            }
             window::Event::Opened { size, .. } | window::Event::Resized(size) => {
                 if let Some(bar) = self.bars.iter_mut().find(|bar| bar.id == id) {
                     bar.width = size.width;
@@ -433,6 +503,9 @@ impl Shell {
             || self.popup.as_ref().is_some_and(|popup| popup.id == id)
             || self.is_start(id)
             || self.is_network(id)
+            || self.is_quick(id)
+            || self.notifications.is_panel(id)
+            || self.notifications.has_banner(id)
             || self.switcher.as_ref().is_some_and(|switcher| switcher.id == id)
     }
 
@@ -441,6 +514,10 @@ impl Shell {
             winux_ipc::Event::ToggleStart { output } => {
                 let bar = self.bar_on(&output).map(|bar| bar.id);
                 self.toggle_start(bar)
+            }
+            winux_ipc::Event::ToggleQuickSettings { output } => {
+                let bar = self.bar_on(&output).map(|bar| bar.id);
+                bar.map_or_else(Task::none, |bar| self.toggle_quick(bar))
             }
             winux_ipc::Event::Switcher { windows, selected, output } => {
                 if let Some(switcher) = &mut self.switcher {
@@ -488,7 +565,7 @@ impl Shell {
         if self.start.is_some() {
             return self.close_start();
         }
-        let close = Task::batch([self.close_popup(), self.close_network()]);
+        let close = self.close_menus();
         let bar = self.bars.iter().find(|other| bar.is_none_or(|bar| bar == other.id));
         let Some(bar) = bar else { return close };
         let start = Start::new(bar);
@@ -584,21 +661,16 @@ impl Shell {
     }
 
     fn on_network(&mut self, network: Option<Network>) -> Task<Message> {
-        let failed = |view: &Option<NetworkView>| view.as_ref()?.failed().map(String::from);
-        let names = |view: &Option<NetworkView>| view.as_ref().map(NetworkView::names);
-        let (old, old_names) = (failed(&self.network), names(&self.network));
-        match (&mut self.network, network) {
-            (Some(view), Some(network)) => view.network = network,
-            (view, network) => *view = network.map(NetworkView::new),
-        }
-        if self.network.is_none() {
+        let Some(network) = network else {
+            self.network = None;
             return self.close_network();
-        }
-        match (&mut self.network_menu, failed(&self.network)) {
-            (Some(menu), Some(failed)) if old.as_ref() != Some(&failed) => menu.failed(&failed),
-            (Some(menu), _) if old_names != names(&self.network) => menu.reordered(),
-            _ => Task::none(),
-        }
+        };
+        let Some(view) = &mut self.network else {
+            self.network = Some(NetworkView::new(network));
+            return Task::none();
+        };
+        let form = self.network_menu.as_mut().map(|menu| &mut menu.form);
+        view.replace(network, form).map(Message::NetworkPanel)
     }
 
     fn is_network(&self, id: Id) -> bool {
@@ -621,12 +693,38 @@ impl Shell {
         self.network_menu.take().map_or_else(Task::none, |menu| close(menu.id))
     }
 
-    fn close_menus(&mut self) -> Task<Message> {
-        Task::batch([self.close_popup(), self.close_start(), self.close_network()])
+    fn is_quick(&self, id: Id) -> bool {
+        self.quick_menu.as_ref().is_some_and(|menu| menu.id == id)
+    }
+
+    fn toggle_quick(&mut self, bar: Id) -> Task<Message> {
+        let was_open = self.quick_menu.is_some();
+        let close = self.close_menus();
+        let bar = self.bars.iter().find(|other| other.id == bar);
+        let (false, true, Some(bar)) = (was_open, self.has_quick(), bar) else { return close };
+        let menu = QuickMenu { id: Id::unique(), bar: bar.id };
+        let (id, settings) = (menu.id, self.quick_settings(bar));
+        self.quick_menu = Some(menu);
+        tracing::debug!("quick settings opened");
+        close.chain(Task::done(Message::NewLayerShell { settings, id }))
+    }
+
+    fn close_quick(&mut self) -> Task<Message> {
+        self.quick_menu.take().map_or_else(Task::none, |menu| close(menu.id))
+    }
+
+    pub fn close_menus(&mut self) -> Task<Message> {
+        Task::batch([
+            self.close_popup(),
+            self.close_start(),
+            self.close_network(),
+            self.close_quick(),
+            self.close_notifications(),
+        ])
     }
 
     fn on_sound(&mut self, sound: Option<Sound>) -> Task<Message> {
-        let height = |view: &Option<SoundView>| view.as_ref().map(SoundView::menu_height);
+        let height = |view: &Option<SoundView>| view.as_ref().map(status::sound_menu_height);
         let old = height(&self.sound);
         match (&mut self.sound, sound) {
             (Some(view), Some(sound)) => view.sound = sound,
@@ -700,7 +798,7 @@ impl Shell {
     }
 }
 
-fn close(id: Id) -> Task<Message> {
+pub fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
 }
 
@@ -743,6 +841,32 @@ fn compositor() -> Task<Message> {
 }
 
 /// Reports the start of the next minute.
+fn follow_settings(path: Option<PathBuf>, known: Config) -> Task<Message> {
+    let Some(path) = path else { return Task::none() };
+    let (sender, receiver) = unbounded();
+    let watching = winux_config::watch(path, known, move |config| {
+        let _ = sender.unbounded_send(Message::Config(config));
+    });
+    if let Err(err) = watching {
+        tracing::warn!("changes of the settings need a restart: {err}");
+    }
+    Task::stream(receiver)
+}
+
+/// Our settings application as built, beside this program, if it is not installed like others.
+fn settings_app() -> Option<App> {
+    let program = std::env::current_exe().ok()?.with_file_name("winux-settings");
+    Some(App {
+        id: SETTINGS.into(),
+        name: "Settings".into(),
+        generic_name: Some("Winux settings".into()),
+        icon: Some(SETTINGS.into()),
+        command: vec![program.is_file().then_some(program)?.into_os_string().into_string().ok()?],
+        visible: true,
+        ..App::default()
+    })
+}
+
 fn next_minute() -> Task<Message> {
     let now = Local::now();
     let elapsed = u64::from(now.second()) * 1000 + u64::from(now.timestamp_subsec_millis());

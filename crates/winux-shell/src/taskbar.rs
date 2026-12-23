@@ -11,18 +11,18 @@ use iced_exwlshell::{
 };
 
 use winux_system::sound::Kind;
+use winux_ui::{ROW, entry, style};
 
 use crate::{
     app::{Bar, Message, Shell},
     bluetooth::BluetoothView,
     layout::{BAR, CLOCK, Slots},
-    status::{self, BatteryView, SoundView},
-    style,
+    notifications,
+    status::{self, BatteryView},
     tasks::Item,
 };
 
 const ICON: f32 = 28.0;
-const ROW: f32 = 34.0;
 const MENU_WIDTH: f32 = 260.0;
 const MENU_PADDING: f32 = 6.0;
 
@@ -62,10 +62,21 @@ impl Shell {
     /// Width of the clock and what is beside it.
     fn status_width(&self) -> f32 {
         let battery = if self.battery.is_some() { status::BATTERY } else { 0.0 };
+        let buttons = self.status_buttons().iter().filter(|&&shown| shown).count();
+        CLOCK + battery + buttons as f32 * status::BUTTON
+    }
+
+    /// Which of these are shown, from the left: quick settings, Bluetooth, network, sound.
+    fn status_buttons(&self) -> [bool; 4] {
         let sound = self.sound.as_ref().and_then(|view| view.sound.chosen(Kind::Output));
-        let buttons = [sound.is_some(), self.network.is_some(), self.bluetooth.is_some()];
-        let buttons = buttons.map(u8::from).iter().sum::<u8>();
-        CLOCK + battery + f32::from(buttons) * status::BUTTON
+        let (bluetooth, network) = (self.bluetooth.is_some(), self.network.is_some());
+        [self.has_quick(), bluetooth, network, sound.is_some()]
+    }
+
+    /// Where one of them is.
+    fn status_left(&self, bar: &Bar, index: usize) -> f32 {
+        let before = self.status_buttons()[..index].iter().filter(|&&shown| shown).count();
+        (bar.width - self.status_width() + before as f32 * status::BUTTON).max(0.0)
     }
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
@@ -94,30 +105,48 @@ impl Shell {
             .on_right_press(Message::ItemMenu(bar.id, index))
             .into()
         });
+        // Something new to read.
+        let dot = self
+            .notifications
+            .has_unseen()
+            .then(|| container(space().width(7).height(7)).style(style::dot));
+        let time = text(self.time.format("%H:%M").to_string()).size(12);
         let clock = column![
-            text(self.time.format("%H:%M").to_string()).size(12),
+            row![].push(dot).push(time).spacing(8).align_y(Alignment::Center),
             text(self.time.format("%d/%m/%Y").to_string()).size(12),
         ]
         .align_x(Alignment::End);
+        let open = self.notifications.panel.as_ref().is_some_and(|panel| panel.bar == bar.id);
+        let clock = button(clock)
+            .padding(Padding::from([4, 6]))
+            .style(style::flat(open))
+            .on_press(Message::Notification(notifications::Action::Panel(bar.id)));
         let popup = self.popup.as_ref().filter(|popup| popup.bar == bar.id);
         let sound_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Sound));
         let bluetooth_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Bluetooth));
         let bluetooth = self.bluetooth.as_ref().map(|view| view.view(bar.id, bluetooth_open));
-        let sound = self.sound.as_ref().and_then(|sound| sound.view(bar.id, sound_open));
+        let sound =
+            self.sound.as_ref().and_then(|sound| status::speaker(sound, bar.id, sound_open));
         let network = self.network.as_ref().map(|network| {
             let open = self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
-            network.view(bar.id, open)
+            Element::from(
+                status::button(network.symbol(), open).on_press(Message::NetworkMenu(bar.id)),
+            )
+        });
+        let quick = self.has_quick().then(|| {
+            let open = self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
+            status::button(&self.symbols.panel, open).on_press(Message::QuickMenu(bar.id))
         });
         let status = row![]
-            .push(row![].push(bluetooth).push(network).push(sound))
+            .push(row![].push(quick).push(bluetooth).push(network).push(sound))
             .push(self.battery.as_ref().map(BatteryView::view))
-            .push(clock)
             .spacing(12)
             .align_y(Alignment::Center);
+        let status = row![status, clock].spacing(6).align_y(Alignment::Center);
         let status = container(status)
             .align_right(Length::Fill)
             .center_y(Length::Fill)
-            .padding(Padding::ZERO.right(14.0).left((bar.width - self.status_width()).max(0.0)));
+            .padding(Padding::ZERO.right(8.0).left((bar.width - self.status_width()).max(0.0)));
         let buttons = row![start].extend(buttons).align_y(Alignment::Center).height(Length::Fill);
         container(stack![
             status,
@@ -148,27 +177,27 @@ impl Shell {
         .into()
     }
 
-    pub fn popup_settings(&self, popup: &Popup, bar: &Bar) -> IcedNewPopupSettings {
-        let (width, height, left, button) = match &popup.menu {
+    pub fn popup_height(&self, popup: &Popup) -> f32 {
+        match &popup.menu {
             Menu::Item(menu) => {
-                let commands = || commands(menu).len();
-                let rows = if menu.commands { commands() } else { menu.item.windows.len() };
+                let rows =
+                    if menu.commands { commands(menu).len() } else { menu.item.windows.len() };
+                rows as f32 * ROW + 2.0 * MENU_PADDING
+            }
+            Menu::Sound => self.sound.as_ref().map_or(0.0, status::sound_menu_height),
+            Menu::Bluetooth => self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height),
+        }
+    }
+
+    pub fn popup_settings(&self, popup: &Popup, bar: &Bar) -> IcedNewPopupSettings {
+        let height = self.popup_height(popup);
+        let (width, left, button) = match &popup.menu {
+            Menu::Item(menu) => {
                 let slots = self.slots(bar);
-                let height = rows as f32 * ROW + 2.0 * MENU_PADDING;
-                (MENU_WIDTH, height, slots.left(menu.index + 1), slots.width)
+                (MENU_WIDTH, slots.left(menu.index + 1), slots.width)
             }
-            Menu::Sound => {
-                let height = self.sound.as_ref().map_or(0.0, SoundView::menu_height);
-                let others = [self.network.is_some(), self.bluetooth.is_some()];
-                let others = f32::from(others.map(u8::from).iter().sum::<u8>());
-                let left = bar.width - self.status_width() + others * status::BUTTON;
-                (status::MENU, height, left.max(0.0), status::BUTTON)
-            }
-            Menu::Bluetooth => {
-                let height = self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height);
-                let left = (bar.width - self.status_width()).max(0.0);
-                (status::MENU, height, left, status::BUTTON)
-            }
+            Menu::Sound => (status::MENU, self.status_left(bar, 3), status::BUTTON),
+            Menu::Bluetooth => (status::MENU, self.status_left(bar, 1), status::BUTTON),
         };
         IcedNewPopupSettings::new(
             bar.id,
@@ -185,7 +214,7 @@ impl Shell {
         let popup = match &popup.menu {
             Menu::Item(menu) => menu,
             Menu::Sound => {
-                return self.sound.as_ref().map_or_else(|| space().into(), SoundView::view_menu);
+                return self.sound.as_ref().map_or_else(|| space().into(), status::sound_menu);
             }
             Menu::Bluetooth => {
                 let view = self.bluetooth.as_ref().map(BluetoothView::view_menu);
@@ -237,15 +266,4 @@ fn slot(face: Element<'_, Message>, selected: bool, width: f32) -> button::Butto
         .width(width)
         .height(BAR - 6.0)
         .style(style::flat(selected))
-}
-
-pub fn entry<'a>(label: String, message: Message, selected: bool) -> Element<'a, Message> {
-    let label = text(label).size(13).wrapping(text::Wrapping::None);
-    button(container(label).center_y(Length::Fill).clip(true))
-        .padding(Padding::ZERO.horizontal(12.0))
-        .width(Length::Fill)
-        .height(ROW)
-        .style(style::flat(selected))
-        .on_press(message)
-        .into()
 }

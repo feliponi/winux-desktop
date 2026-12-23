@@ -1,7 +1,7 @@
 # Where the work stands
 
-Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished steps are merged into
-`main`. The plan being followed is
+Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
+are merged into `main`. **Next: the checks on the MacBook**, see below. The plan that was followed is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -22,7 +22,7 @@ Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished ste
 
 ### Session tests
 
-All 62 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 68 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -33,10 +33,19 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
-step 6.
+## What comes next
 
-To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
+In this order. The first was agreed on 2026-12-23, the rest is the proposal:
+
+1. The checks on the MacBook Air with Ubuntu, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
+2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
+   approval and `libgbm-dev`.
+3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
+4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+
+Later, each with a plan of its own: a terminal, and a light file explorer that stays quick while it copies.
+
+To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
 ## Phase 3, part A
 
@@ -50,8 +59,10 @@ Phase 1b and needs a plan of its own.
 | 3. Sound: loudspeaker with a menu for volume, mute and devices; wheel and keys | Done with a test server |
 | 4. Network: symbol and a panel to choose, connect with a password, turn off | Done with a fake service; to be checked on the MacBook |
 | 5. Bluetooth: symbol and a menu to connect paired devices, turn off | Done with a fake service; to be checked on the MacBook |
-| 6. Quick settings | Next |
-| 7. Notifications, 8. `winux-settings`, 9. Closing | Not started |
+| 6. Quick settings: a panel with switches, volume and brightness, by its symbol or Alt+A | Done with fake services |
+| 7. Notifications: banners with buttons, a panel at the clock, do not disturb | Done; to be checked with everyday programs on the MacBook |
+| 8. `winux-settings`: wallpaper, taskbar, sound, network, about | Done with fake services |
+| 9. Closing: crashing services, measurements, independent review | Done under WSL, see [the results](phase-3-results.md) |
 
 Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling
@@ -66,6 +77,20 @@ nested session, GNOME may ask for the password in a window of its own if it was 
 Bluetooth devices cannot be paired yet. GNOME turns Bluetooth off by blocking the radio, so Winux
 unblocks it through `/dev/rfkill` if the adapter cannot be turned on. That was only tested with an
 ordinary file (`WINUX_RFKILL`): on the MacBook, turn Bluetooth off in GNOME and on in Winux.
+
+Programs in Winux get a D-Bus session bus of their own (`dbus-daemon`), because the host desktop already
+receives the notifications on the bus of the user. A gain is that programs which run only once, such as
+Nautilus, no longer open their windows in the host. What only exists on the other bus is missing: on the
+MacBook, check that browsers still know their saved passwords (GNOME keyring), that file dialogs open
+without delay (portals), and that Nautilus opens inside Winux. Without `dbus-daemon` or `setpriv`, programs
+use the bus of the host, and its desktop shows the notifications. Do not disturb and the list of
+notifications are forgotten when the interface ends. What notifications say is never logged.
+
+`winux-settings [page]` opens from the gear in quick settings, or from Start. It is a program of its own, so
+it costs nothing while it is closed. It writes the settings file, and the interface watches that file
+(inotify) and takes changes over at once, also those made in an editor. While the file has a mistake,
+the last good settings stay in use. The controls it shares with the interface are in `winux-ui`. Until
+Winux is installed with a `.desktop` file, the interface looks for the program beside its own.
 
 The controls are real, even in a nested session. Tests must use a bus of their own: set
 `DBUS_SYSTEM_BUS_ADDRESS` and `PULSE_SERVER`, or they change the settings of the computer.
@@ -104,7 +129,8 @@ The controls are real, even in a nested session. Tests must use a bus of their o
 
 - Fast-changing X11 programs slow the session down. No middle-click paste, drag icons or input methods.
 - XPM icons (IDLE, Eclipse) cannot be decoded; a letter is shown.
-- Single-instance programs such as Nautilus may open in the host desktop if they already run there.
+- Programs that run only once by other means than D-Bus may open in the host desktop if they already run
+  there, such as browsers with the same profile.
 - The CI workflow in `.github/` had never run before this repository was published.
 
 ## Rules agreed for this project

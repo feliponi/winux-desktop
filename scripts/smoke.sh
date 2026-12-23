@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
@@ -52,7 +52,7 @@ shell_with() {
     local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
     local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
-    echo "$system RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
+    echo "$system RUST_LOG=warn,sctk_adwaita=off,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
 }
 
 case_wallpaper() {
@@ -414,11 +414,150 @@ $(click 4600 '1000 664')
 $(click 4900 '1000 710')
 5900 screenshot target/smoke/case_bluetooth_used.ppm
 $(click 6000 '1129 578')
-6600 screenshot target/smoke/case_bluetooth_off.ppm")" || return 1
+6600 screenshot target/smoke/case_bluetooth_off.ppm
+6700 key esc
+7200 screenshot target/smoke/case_bluetooth_closed.ppm")" || return 1
+    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1129 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1129 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
     has "$1" 'name: "Headphones", link: Connecting' && has "$1" 'name: "Speaker", link: None, failed: true' || return 1
     local states
     states=$(grep -o 'system Bluetooth(Some.*' "$1" | tail -n2 | grep -oE '(enabled|link|failed): [A-Za-z]+' | cut -d' ' -f2 | paste -sd' ')
     [ "$states" = "true Connected false None false None false false None false None false None false" ] || { echo "Bluetooth: $states"; return 1; }
+}
+
+# The quick settings, opened with the keyboard and then with the mouse.
+case_quick() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 key alt+a
+3700 screenshot target/smoke/case_quick.ppm
+3800 key esc
+4200 screenshot target/smoke/case_quick_closed.ppm
+4300 state
+$(click 4400 '983 776')
+$(click 5000 '1000 502')
+$(click 5200 '1160 502')
+$(click 5400 '1000 566')
+$(click 5600 '1155 668')
+6200 screenshot target/smoke/case_quick_mouse.ppm
+$(click 6300 '983 776')
+6900 screenshot target/smoke/case_quick_again.ppm
+$(click 7000 '983 776')
+$(click 7700 '1080 502')
+8400 screenshot target/smoke/case_quick_network.ppm")" || return 1
+    local change; for change in 'Network.*enabled: false' 'Bluetooth\(.*enabled: false' '"microphone".*muted: true' 'Brightness\(Some\(7[0-9]\)\)'; do
+        grep -qE "system .*$change" "$1" || { echo "missing in log: $change"; return 1; }
+    done
+    [ "$(pixel target/smoke/case_quick_again.ppm 1100 646)" != eef2f8 ] || { echo "the symbol does not close it"; return 1; }
+    [ "$(pixel target/smoke/case_quick_network.ppm 1100 400)" = eef2f8 ] || { echo "no network panel"; return 1; }
+    layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
+}
+
+# Notifications on the bus of the session: banners, a button, the panel, and no disturbance.
+case_notifications() {
+    local out=${1%.log}.out call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
+    rm -f "$out"
+    run "$1" --command "$(shell_with "$1" "$PINNED") & gdbus monitor --session --dest org.freedesktop.Notifications >$out & exec foot" --input-script "$(script "$1" \
+"3000 run $call Mail 0 foot 'Three new messages' 'Ana: <b>lunch</b> at one?' \"['default', 'Open', 'reply', 'Reply', 'later', 'Later']\" '{}' 20000
+3200 run $call Backup 0 '' 'Backup finished' 'All files were copied.' '[]' '{}' 20000
+4000 screenshot target/smoke/case_notifications.ppm
+4050 state
+$(click 4100 '980 700')
+4700 screenshot target/smoke/case_notifications_answered.ppm
+$(click 4800 '1235 776')
+5500 screenshot target/smoke/case_notifications_panel.ppm
+$(click 5600 '1230 235')
+5800 key esc
+6000 run $call Chat 0 '' 'Quiet please' '' '[]' '{}' 20000
+6200 run $call Power 0 '' 'Battery empty' 'Save your work.' '[]' \"{'urgency': <byte 2>}\" 20000
+7000 screenshot target/smoke/case_notifications_quiet.ppm")" || return 1
+    layout "$1" 1 && expect "the keyboard still on the window" '[ $keyboard = true ]' || return 1
+    grep -q "ActivationToken (uint32 1, '..*')" "$out" && grep -q "ActionInvoked (uint32 1, 'reply')" "$out" &&
+        grep -q "NotificationClosed (uint32 1, uint32 2)" "$out" || { echo "answers: $(tail -n +3 "$out" | tr '\n' ' ')"; return 1; }
+    ! grep -q 'lunch' "$1" || { echo "the text is in the log"; return 1; }
+    local places; places=$(for y in 500 632; do pixel target/smoke/case_notifications.ppm 1100 $y; pixel target/smoke/case_notifications_quiet.ppm 1100 $y; done | paste -sd' ')
+    [[ "$places" =~ ^eef2f8\ [^e]*\ eef2f8\ eef2f8$ ]] || { echo "banners: $places"; return 1; }
+}
+
+# The settings application, whose changes the interface takes over at once.
+case_settings() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
+    mkdir -p "$dir/Pictures"
+    # A red picture.
+    python3 -I -c 'import struct, sys, zlib
+part = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+size = struct.pack(">2I5B", 32, 20, 8, 2, 0, 0, 0)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", size) + part(b"IDAT", zlib.compress((b"\0" + b"\xc0\x20\x20" * 32) * 20)) + part(b"IEND", b""))' "$dir/Pictures/red.png"
+    run "$1" --command "$(shell_with "$1" "# mine
+$PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings" --input-script "$(script "$1" \
+"2500 screenshot target/smoke/case_settings.ppm
+$(click 2600 '270 285')
+3600 screenshot target/smoke/case_settings_picture.ppm
+$(click 3700 '452 131')
+4700 screenshot target/smoke/case_settings_color.ppm
+$(click 4800 '100 90')
+$(click 5200 '300 168')
+6000 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
+    local colors; colors=$(for name in "" _picture _color; do pixel target/smoke/case_settings$name.ppm 1270 10; done | paste -sd' ')
+    [[ "$colors" =~ ^2[0-9a-f]{5}\ c02020\ [ab][0-9a-f]{5}$ ]] || { echo "wallpaper: $colors"; return 1; }
+    [ "$(pixel target/smoke/case_settings.ppm 24 776)" = eef2f8 ] && [ "$(pixel target/smoke/case_settings_taskbar.ppm 22 772)" != eef2f8 ] || { echo "the taskbar did not move"; return 1; }
+    grep -qx '# mine' "$dir/winux/config.toml" && grep -q 'alignment = "left"' "$dir/winux/config.toml" && ! grep -q image "$dir/winux/config.toml" || { echo "the file: $(cat "$dir/winux/config.toml")"; return 1; }
+}
+
+# The settings application opened from quick settings, with sound and network.
+case_settings_system() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 key alt+a
+$(click 3500 '1236 710')
+5200 state
+$(click 5300 '100 158')
+5900 screenshot target/smoke/case_settings_sound.ppm
+$(click 6000 '100 194')
+6600 screenshot target/smoke/case_settings_network.ppm
+$(click 6700 '400 217')
+$(type 7000 cassette)
+7500 key enter
+8700 screenshot target/smoke/case_settings_connected.ppm
+$(click 8800 '100 230')
+9300 screenshot target/smoke/case_settings_about.ppm
+$(click 9400 '870 48')
+10100 state")" || return 1
+    layout "$1" 2 && [ $focused = true ] && [ $w = 860 ] || { echo "the window did not open"; return 1; }
+    [ "$(grep -c 'layout app_id=org.winux.Settings' "$1")" = 1 ] || { echo "the window did not close"; return 1; }
+    has "$1" 'name: "Home", strength: 3, security: Password, known: true, link: Connected' || return 1
+    ! grep -q cassette "$1" || { echo "the password is in the log"; return 1; }
+}
+
+# A notification must not cover an open panel, where the user may be about to click.
+case_notification_above_panel() {
+    local call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1059 776')
+3700 screenshot target/smoke/case_notification_above_panel_before.ppm
+3800 run $call Mail 0 foot Hello Text '[]' '{}' 20000
+4800 screenshot target/smoke/case_notification_above_panel.ppm")" || return 1
+    [ "$(pixel target/smoke/case_notification_above_panel_before.ppm 1100 230)" != eef2f8 ] &&
+        [ "$(pixel target/smoke/case_notification_above_panel.ppm 1100 230)" = eef2f8 ] || { echo "no banner above the panel"; return 1; }
+    cmp <(tail -c $((1280 * 3 * 480)) target/smoke/case_notification_above_panel_before.ppm | head -c $((1280 * 3 * 400))) \
+        <(tail -c $((1280 * 3 * 480)) target/smoke/case_notification_above_panel.ppm | head -c $((1280 * 3 * 400))) || { echo "the panel is covered"; return 1; }
+}
+
+# All services crash while a panel is open, and come back.
+case_services_crash() {
+    local fake="python3 tests/fake_system.py ${1%.log}.system"
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1059 776')
+3600 run $fake crash
+4600 screenshot target/smoke/case_services_crash.ppm
+4650 state
+4700 run $fake restart
+8500 screenshot target/smoke/case_services_back.ppm
+8600 key alt+a
+9300 screenshot target/smoke/case_services_panel.ppm")" || return 1
+    local kind last; for kind in Battery Network Bluetooth Sound; do
+        last=$(grep -oE "system $kind\((None|Some)" "$1" | uniq | tail -n3 | grep -oE 'None|Some' | paste -sd' ')
+        [ "$last" = "Some None Some" ] || { echo "$kind: $last"; return 1; }
+    done
+    layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]' || return 1
+    [ "$(pixel target/smoke/case_services_crash.ppm 1100 400)" != eef2f8 ] || { echo "the network panel is still open"; return 1; }
 }
 
 # run-shell.sh must not enter a later session whose socket has the same name.

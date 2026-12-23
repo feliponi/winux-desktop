@@ -102,6 +102,9 @@ impl Winux {
             let mods = Mods::from(modifiers);
             let action = match data.switcher {
                 Some(_) => switcher_action(mods, symbol),
+                None if symbol == Keysym::Escape && data.panel_menu_open() => {
+                    Some(Action::CloseMenu)
+                }
                 None => action_for(mods, symbol),
             };
             match action {
@@ -159,6 +162,10 @@ impl Winux {
                 let output = self.active_display().output.name();
                 self.tell_interface(&winux_ipc::Event::ToggleStart { output });
             }
+            Action::ToggleQuickSettings => {
+                let output = self.active_display().output.name();
+                self.tell_interface(&winux_ipc::Event::ToggleQuickSettings { output });
+            }
             Action::Brightness { up } => {
                 self.tell_interface(&winux_ipc::Event::Brightness { up });
             }
@@ -168,7 +175,7 @@ impl Winux {
             }
             Action::Switch { back } => self.switch(back),
             Action::CancelSwitch => self.cancel_switch(),
-            Action::Nothing => {}
+            Action::Nothing | Action::CloseMenu => {}
             Action::Unminimize => {
                 self.clicked_layer = None;
                 self.stack.unminimize_last();
@@ -237,6 +244,12 @@ impl Winux {
         if clicked.is_none() || clicked != owner {
             self.dismiss_menu();
         }
+    }
+
+    /// Whether the open menu belongs to a panel such as the taskbar. The panel does not get keys for
+    /// it; the menus of applications do.
+    fn panel_menu_open(&self) -> bool {
+        self.menu.as_ref().is_some_and(|menu| self.layer_for_surface(&menu.root).is_some())
     }
 
     pub fn dismiss_menu(&mut self) {

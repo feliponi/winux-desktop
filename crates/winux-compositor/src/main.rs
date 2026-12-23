@@ -11,6 +11,7 @@ mod input_script;
 mod keybindings;
 mod render;
 mod screens;
+mod session_bus;
 mod state;
 mod switcher;
 mod taskbar;
@@ -32,7 +33,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,winux_compositor=info".into()),
+                // One warning is enough if there is no X11, instead of two for each number tried.
+                .unwrap_or_else(|_| {
+                    "warn,smithay::xwayland::x11_sockets=error,winux_compositor=info".into()
+                }),
         )
         .with_writer(std::io::stderr)
         .init();

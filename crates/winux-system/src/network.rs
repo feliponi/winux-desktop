@@ -19,7 +19,10 @@ use zbus::{
     proxy,
 };
 
-use crate::service;
+use crate::{
+    objects::{flag, has, property},
+    service,
+};
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const MANAGER: &str = "/org/freedesktop/NetworkManager";
@@ -428,10 +431,7 @@ impl View {
         const UNMANAGED: u32 = 10;
         const DEVICE_ACTIVATED: u32 = 100;
         let manager = ObjectPath::from_static_str_unchecked(MANAGER).into();
-        let enabled = |name| {
-            let value = property(objects, &manager, I_MANAGER, name);
-            value.and_then(|value| bool::try_from(value).ok()).unwrap_or(false)
-        };
+        let enabled = |name| flag(objects, &manager, I_MANAGER, name);
         let mut view = Self {
             enabled: enabled("WirelessEnabled") && enabled("WirelessHardwareEnabled"),
             ..Self::default()
@@ -528,20 +528,6 @@ fn security(flags: u32, keys: u32) -> (Security, &'static str) {
         0 if flags & PRIVACY == 0 => (Security::Open, ""),
         _ => (Security::Other, ""),
     }
-}
-
-fn has(objects: &ManagedObjects, path: &OwnedObjectPath, interface: &str) -> bool {
-    objects.get(path).is_some_and(|object| object.keys().any(|name| name.as_str() == interface))
-}
-
-fn property<'a>(
-    objects: &'a ManagedObjects,
-    path: &OwnedObjectPath,
-    interface: &str,
-    name: &str,
-) -> Option<&'a OwnedVariant> {
-    let mut interfaces = objects.get(path)?.iter();
-    interfaces.find(|(other, _)| other.as_str() == interface)?.1.get(name)
 }
 
 fn number(

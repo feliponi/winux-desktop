@@ -15,9 +15,10 @@ use crate::{app::Message, icons, style, taskbar::entry};
 
 /// Space that the battery takes in the taskbar.
 pub const BATTERY: f32 = 70.0;
-/// Space for the loudspeaker, and as much for the network.
+/// Space for the loudspeaker, the network and Bluetooth each.
 pub const BUTTON: f32 = 38.0;
-pub const SOUND_MENU: f32 = 320.0;
+/// Width of the menus for sound and Bluetooth.
+pub const MENU: f32 = 320.0;
 const ROW: f32 = 34.0;
 const SLIDER: f32 = 44.0;
 const GAP: f32 = 8.0;

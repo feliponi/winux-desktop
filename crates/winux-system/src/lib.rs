@@ -1,8 +1,10 @@
 //! Talks to the services of the system over D-Bus, away from the thread that draws.
 
 mod battery;
+pub mod bluetooth;
 mod brightness;
 pub mod network;
+mod objects;
 mod pause;
 mod service;
 pub mod sound;
@@ -11,6 +13,7 @@ mod testing;
 
 use std::{io, thread};
 
+use bluetooth::Bluetooth;
 use network::Network;
 use sound::Sound;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -26,6 +29,7 @@ pub enum Update {
     Brightness(Option<u8>),
     Sound(Option<Sound>),
     Network(Option<Network>),
+    Bluetooth(Option<Bluetooth>),
 }
 
 /// For changing things. Requests to what is not there have no effect.
@@ -33,12 +37,17 @@ pub struct System {
     brightness: UnboundedSender<i8>,
     sound: sound::Requests,
     network: UnboundedSender<network::Request>,
+    bluetooth: UnboundedSender<bluetooth::Request>,
 }
 
 impl System {
     /// Makes the built-in screen brighter or darker by some percent.
     pub fn change_brightness(&self, by: i8) {
         let _ = self.brightness.send(by);
+    }
+
+    pub fn bluetooth(&self, request: bluetooth::Request) {
+        let _ = self.bluetooth.send(request);
     }
 
     pub fn network(&self, request: network::Request) {
@@ -60,6 +69,7 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
     let sound = sound::start(None, move |sound| report_sound(Update::Sound(sound)))?;
     let (brightness, mut brightness_changes) = unbounded_channel();
     let (network, mut network_requests) = unbounded_channel();
+    let (bluetooth, mut bluetooth_requests) = unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     thread::Builder::new().name("system".into()).spawn(move || {
         runtime.block_on(async {
@@ -71,6 +81,7 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
                 }
             };
             let dir = brightness::default_dir();
+            let switch = bluetooth::default_switch();
             let results = tokio::join!(
                 battery::follow(&bus, |battery| report(Update::Battery(battery))),
                 brightness::follow(&bus, &dir, &mut brightness_changes, |percent| {
@@ -79,11 +90,15 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
                 network::follow(&bus, &mut network_requests, |network| {
                     report(Update::Network(network));
                 }),
+                bluetooth::follow(&bus, &switch, &mut bluetooth_requests, |bluetooth| {
+                    report(Update::Bluetooth(bluetooth));
+                }),
             );
-            for err in [results.0.err(), results.1.err(), results.2.err()].into_iter().flatten() {
+            let errors = [results.0.err(), results.1.err(), results.2.err(), results.3.err()];
+            for err in errors.into_iter().flatten() {
                 tracing::error!("lost a service: {err}");
             }
         });
     })?;
-    Ok(System { brightness, sound, network })
+    Ok(System { brightness, sound, network, bluetooth })
 }

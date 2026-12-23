@@ -6,6 +6,9 @@ Winux aims to bring a familiar, modern desktop experience to Linux without the o
 
 Designed to run alongside existing desktop environments, Winux is an independent project, not a Linux distribution.
 
+<img width="1281" height="825" alt="image" src="https://github.com/user-attachments/assets/452f273f-263c-4183-8362-78c0c37c2210" />
+
+
 ## Project Status
 
 <code>Early development · Proof of concept</code>

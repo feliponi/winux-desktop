@@ -1,8 +1,8 @@
 # Where the work stands
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
-are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**,
-steps 1 and 2 of 6 done and merged, like the weather and the transparency. The plan followed for Phase 3 is
+are merged into `main`. The checks on the MacBook are done in part, see below. **Now: Phase 1b**,
+Winux without a desktop around it. Steps 1 and 2 of the window frames, the weather and the transparency are merged. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -49,18 +49,19 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 | 5. Firefox and Chrome | Open |
 | 6. Closing: measurements, review | Open |
 
-After them, in this order. This is a proposal:
+**The order was changed on 2026-12-23:** first a Winux that runs on its own, and Winux AI at the end.
 
-1. What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
-2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
-   approval and `libgbm-dev`.
-3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
-4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+1. **Phase 1b, now**, on branch `real-hardware`: Winux on its own, started from a text console, without a desktop around it. See
+   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese). Step 1 of 6 is done: what is particular to the window of the host is
+   in one module (`winit.rs`). Step 2 needs `libgbm-dev`, `libseat-dev`, `libinput-dev` and `libudev-dev`.
+2. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
+3. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+4. Window frames, steps 3 to 6.
+5. Phase 4, with a few widgets, then Phase 5, packages.
+6. [Winux AI](winux-ai.md). Its first stage, AI-01, has begun, see [its results](winux-ai-results.md). A first small part exists, without any
+   model: the [weather forecast](#weather-forecast). It stays as it is until then.
 
-Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23. Its
-first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
-[its results](winux-ai-results.md). A first small part exists, without any model:
-the [weather forecast](#weather-forecast).
+What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook), fits in between.
 
 A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.
 

@@ -182,9 +182,9 @@ try whether existing programs such as Conky or eww already work: Winux offers th
 
 **Winux AI: native computer use.** Requested on 2026-12-23. A native part of Winux, not a separate program:
 the user asks in their own words, and local agents under one orchestrator work with them on the desktop, visibly and
-within permissions. It is an epic beside the phases, with stages AI-01 to AI-10 in
-[its own document](winux-ai.md#9-stages), and moves none of the phases. AI-01 (architecture and feasibility) fits
-between other work; building starts after Phase 1b.
+within permissions. Since 2026-12-23 it comes last, after Phase 5. It is an epic beside the phases, with stages AI-01 to AI-10 in
+[its own document](winux-ai.md#9-stages), and moves none of the phases. AI-01 (architecture and feasibility) has begun;
+the rest waits.
 
 **Phase 5: distribution.** Session file, `.deb` and `.rpm` packages, tests of install, upgrade and
 removal in VMs alongside other desktops.

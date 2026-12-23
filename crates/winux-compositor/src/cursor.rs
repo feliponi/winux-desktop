@@ -75,10 +75,16 @@ impl Winux {
 }
 
 impl Pointer {
-    pub fn elements(&self, scale: f64, renderer: &mut GlesRenderer) -> Vec<SceneElement> {
+    /// For a screen that begins at `origin`.
+    pub fn elements(
+        &self,
+        origin: Point<i32, Logical>,
+        scale: f64,
+        renderer: &mut GlesRenderer,
+    ) -> Vec<SceneElement> {
         match self {
             Self::Surface(surface, location) => {
-                let location = location.to_physical_precise_round::<_, i32>(scale);
+                let location = (*location - origin).to_physical_precise_round::<_, i32>(scale);
                 let drawn: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                     render_elements_from_surface_tree(
                         renderer,
@@ -91,7 +97,8 @@ impl Pointer {
                 drawn.into_iter().map(Into::into).collect()
             }
             Self::Named(picture, location) => {
-                picture.element(*location, scale, renderer).map(Into::into).into_iter().collect()
+                let location = *location - origin.to_f64();
+                picture.element(location, scale, renderer).map(Into::into).into_iter().collect()
             }
         }
     }

@@ -30,6 +30,8 @@ pub struct PointerTheme {
 /// One shape. Of those that move, such as the one for waiting, only the first picture is used.
 pub struct Picture {
     buffer: MemoryRenderBuffer,
+    /// In pixels.
+    size: (f64, f64),
     /// The place in the picture that points at something.
     hotspot: (f64, f64),
 }
@@ -74,6 +76,7 @@ fn load(theme: &CursorTheme, icon: CursorIcon, height: u32) -> Option<Picture> {
     let image = images.into_iter().min_by_key(|image| image.size.abs_diff(height))?;
     Some(Picture {
         buffer: buffer(image.width, image.height, &image.pixels_rgba),
+        size: (f64::from(image.width), f64::from(image.height)),
         hotspot: (f64::from(image.xhot), f64::from(image.yhot)),
     })
 }
@@ -85,6 +88,9 @@ impl Picture {
         scale: f64,
         renderer: &mut GlesRenderer,
     ) -> Option<MemoryRenderBufferRenderElement<GlesRenderer>> {
+        // The size counts in units of the desktop, so it would grow with the scale.
+        let units = |pixels: f64| (pixels / scale).round() as i32;
+        let size = (units(self.size.0), units(self.size.1));
         let place = location.to_physical(scale) - Point::from(self.hotspot);
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
@@ -92,7 +98,7 @@ impl Picture {
             &self.buffer,
             None,
             None,
-            None,
+            Some(size.into()),
             Kind::Cursor,
         )
         .inspect_err(|err| tracing::warn!(%err, "could not draw the pointer"))

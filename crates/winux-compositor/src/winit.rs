@@ -16,12 +16,7 @@ use smithay::{
     utils::{Physical, Size, Transform},
 };
 
-use crate::{
-    backend::Backend,
-    cli::Args,
-    render::{BACKGROUND, SceneElement},
-    state::Winux,
-};
+use crate::{backend::Backend, cli::Args, placed::Placed, render::BACKGROUND, state::Winux};
 
 /// Width of each screen if there are several, so that two fit on a common display.
 const SCREEN_WIDTH: u32 = 900;
@@ -30,11 +25,13 @@ const SCREEN_WIDTH: u32 = 900;
 pub struct HostWindow {
     backend: WinitGraphicsBackend<GlesRenderer>,
     damage_tracker: OutputDamageTracker,
+    /// Of screens for which the settings have none.
+    scale: f64,
 }
 
 impl HostWindow {
-    fn new(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
-        Self { backend, damage_tracker: damage_tracker((0, 0).into(), 1.0) }
+    fn new(backend: WinitGraphicsBackend<GlesRenderer>, scale: f64) -> Self {
+        Self { backend, damage_tracker: damage_tracker((0, 0).into()), scale }
     }
 
     pub fn renderer(&mut self) -> &mut GlesRenderer {
@@ -62,7 +59,7 @@ impl HostWindow {
     /// Draws the damaged parts and returns whether there were any.
     pub fn draw(
         &mut self,
-        elements: impl FnOnce(&mut GlesRenderer) -> Vec<SceneElement>,
+        elements: impl FnOnce(&mut GlesRenderer) -> Vec<Placed>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         // EGL only reports the buffer age of the current surface, and importing an application's
         // buffer changes which surface that is. Starting a pass makes the window current again.
@@ -94,8 +91,9 @@ impl HostWindow {
     }
 }
 
-fn damage_tracker(size: Size<i32, Physical>, scale: f64) -> OutputDamageTracker {
-    OutputDamageTracker::new(size, scale, Transform::Flipped180)
+/// What is drawn knows the scale of its screen.
+fn damage_tracker(size: Size<i32, Physical>) -> OutputDamageTracker {
+    OutputDamageTracker::new(size, 1.0, Transform::Flipped180)
 }
 
 pub fn init(
@@ -110,15 +108,15 @@ pub fn init(
         .with_visible(true);
     let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 
-    let window = Backend::Window(Box::new(HostWindow::new(backend)));
-    let mut state = Winux::new(event_loop, display, window, args.scale.unwrap_or(1.0))?;
+    let window = HostWindow::new(backend, args.scale.unwrap_or(1.0));
+    let mut state = Winux::new(event_loop, display, Backend::Window(Box::new(window)))?;
     state.advertise_dmabuf();
     state.set_screen_count(args.outputs);
 
     event_loop.handle().insert_source(events, |event, _, state| match event {
         WinitEvent::Resized { .. } => state.divide_window(),
         WinitEvent::Input(event) => state.process_input_event(event),
-        WinitEvent::Redraw => state.redraw(),
+        WinitEvent::Redraw => state.redraw_window(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
         // Tests run side by side and take the focus from each other.
         #[cfg(feature = "test-input")]
@@ -153,6 +151,8 @@ impl Winux {
     }
 
     fn add_screen(&mut self) {
+        let Backend::Window(window) = &self.backend else { return };
+        let scale = window.scale;
         let output = Output::new(
             format!("winux-{}", self.next_display_id + 1),
             PhysicalProperties {
@@ -166,10 +166,10 @@ impl Winux {
         output.change_current_state(
             None,
             Some(Transform::Flipped180),
-            Some(Scale::Fractional(self.scale)),
+            Some(Scale::Fractional(scale)),
             None,
         );
-        self.add_display(output);
+        self.add_display(output.name(), output, scale);
     }
 
     /// Gives every screen its part of the host window.
@@ -189,7 +189,7 @@ impl Winux {
             output.change_current_state(Some(mode), None, None, None);
             output.set_preferred(mode);
         }
-        window.damage_tracker = damage_tracker(size, self.scale);
+        window.damage_tracker = damage_tracker(size);
         self.arrange_screens();
     }
 }

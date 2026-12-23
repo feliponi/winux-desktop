@@ -1,9 +1,10 @@
-//! Winux compositor. Inside another desktop it opens a window, from a text console it takes the screen.
+//! Winux compositor. Inside another desktop it opens a window, from a text console it takes the screens.
 
 mod backend;
 mod cli;
 mod cursor;
 mod dmabuf;
+mod edid;
 mod focus;
 mod grabs;
 mod handlers;
@@ -14,6 +15,7 @@ mod input_script;
 mod keybindings;
 mod keyboard;
 mod label;
+mod placed;
 mod pointer_theme;
 mod render;
 mod screens;
@@ -99,9 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.space.refresh();
         state.popups.cleanup();
         state.check_cursor();
-        if state.redraw_queued && state.backend.ready() {
-            state.redraw();
-        }
+        state.redraw_screens();
         if let Err(err) = state.display_handle.flush_clients() {
             tracing::warn!(%err, "could not flush clients");
         }

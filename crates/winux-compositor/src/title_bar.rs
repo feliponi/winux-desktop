@@ -77,7 +77,8 @@ pub struct TitleBar {
 #[derive(Default)]
 pub struct TitleBars {
     painter: Option<Painter>,
-    symbols: Option<Symbols>,
+    /// One for each scale in use.
+    symbols: Vec<Symbols>,
     transparent: bool,
     hovered: Option<(WindowId, Part)>,
     /// The button that was pressed and not yet released.
@@ -126,12 +127,17 @@ fn frame_of(stack: &WindowStack, id: WindowId, managed: &Managed) -> Option<Fram
 }
 
 /// What is needed to draw title bars.
-pub struct Scene<'a> {
+pub struct Drawing<'a> {
     pub windows: &'a HashMap<WindowId, Managed>,
     pub stack: &'a WindowStack,
     pub bars: &'a TitleBars,
+}
+
+/// The title bars on one screen.
+pub struct Scene<'a> {
+    pub drawing: &'a Drawing<'a>,
     pub scale: f64,
-    /// Where the picture begins.
+    /// Where the screen begins.
     pub origin: Point<i32, Logical>,
 }
 
@@ -142,16 +148,17 @@ impl Scene<'_> {
     }
 
     fn try_elements(&self, id: WindowId, renderer: &mut GlesRenderer) -> Option<Vec<SceneElement>> {
-        let managed = self.windows.get(&id)?;
-        let frame = frame_of(self.stack, id, managed)?;
+        let Drawing { windows, stack, bars } = self.drawing;
+        let managed = windows.get(&id)?;
+        let frame = frame_of(stack, id, managed)?;
         let bar = &managed.title_bar;
-        let symbols = self.bars.symbols.as_ref()?;
+        let symbols = bars.symbols.iter().find(|symbols| symbols.scale == self.scale)?;
         let mut elements = Vec::new();
         for (button, rect) in frame.buttons() {
             let color = self.highlight(id, button);
             let symbol = match button {
                 Button::Minimize => &symbols.minimize,
-                Button::Maximize if self.stack.is_maximized(id) => &symbols.restore,
+                Button::Maximize if stack.is_maximized(id) => &symbols.restore,
                 Button::Maximize => &symbols.maximize,
                 Button::Close if color.is_some() => &symbols.close_light,
                 Button::Close => &symbols.close,
@@ -170,8 +177,8 @@ impl Scene<'_> {
             let pixels = f64::from(SYMBOL) * symbols.scale;
             let size = (pixels.round(), pixels.round());
             elements.extend(self.picture(symbol, size, place, alpha, renderer));
-            if let (Some(color), Some(id)) = (color, &self.bars.highlight) {
-                elements.push(self.fill(id, self.bars.highlight_commit, rect, color));
+            if let (Some(color), Some(id)) = (color, &bars.highlight) {
+                elements.push(self.fill(id, bars.highlight_commit, rect, color));
             }
         }
         if let Some(label) = &bar.label {
@@ -184,17 +191,17 @@ impl Scene<'_> {
             }
         }
         let color = if bar.active { ACTIVE } else { INACTIVE };
-        let color = if self.bars.transparent { translucent(color) } else { color };
+        let color = if bars.transparent { translucent(color) } else { color };
         elements.push(self.fill(bar.id.as_ref()?, bar.commit, frame.title_bar(), color));
         Some(elements)
     }
 
     /// The color behind a button that the pointer is on.
     fn highlight(&self, id: WindowId, button: Button) -> Option<[f32; 4]> {
-        if self.bars.hovered != Some((id, Part::Button(button))) {
+        if self.drawing.bars.hovered != Some((id, Part::Button(button))) {
             return None;
         }
-        match self.bars.pressed {
+        match self.drawing.bars.pressed {
             Some(pressed) if pressed != (id, button) => None,
             Some((_, Button::Close)) => Some(CLOSE_PRESSED),
             Some(_) => Some(PRESSED),
@@ -246,22 +253,30 @@ impl Winux {
     /// Uses the settings of the user, now and after each change.
     pub fn follow_settings(&mut self, path: PathBuf) {
         let config = Config::load_or_default(&path);
-        self.set_transparency(config.appearance.transparency);
+        self.use_settings(&config);
         let (sender, receiver) = channel::channel();
         let watching = winux_config::watch(path, config, move |config| {
-            let _ = sender.send(config.appearance.transparency);
+            let _ = sender.send(config.clone());
         });
         if let Err(err) = watching {
             tracing::warn!("changes of the settings need a restart: {err}");
             return;
         }
         let source = self.loop_handle.insert_source(receiver, |event, _, state| {
-            if let channel::Event::Msg(on) = event {
-                state.set_transparency(on);
+            if let channel::Event::Msg(config) = event {
+                state.use_settings(&config);
             }
         });
         if let Err(err) = source {
             tracing::warn!("changes of the settings need a restart: {err}");
+        }
+    }
+
+    fn use_settings(&mut self, config: &Config) {
+        self.set_transparency(config.appearance.transparency);
+        if self.screen_settings != config.screens {
+            self.screen_settings = config.screens.clone();
+            self.arrange_screens();
         }
     }
 
@@ -279,12 +294,20 @@ impl Winux {
     /// Prepares the title bars for drawing. Titles follow a little later from the painter.
     pub fn sync_title_bars(&mut self) {
         let focused = self.stack.focused();
+        let scales: Vec<(u32, f64)> =
+            self.displays.iter().map(|display| (display.id, display.scale())).collect();
+        let symbols = &mut self.title_bars.symbols;
+        symbols.retain(|it| scales.iter().any(|(_, scale)| it.scale == *scale));
+        for &(_, scale) in &scales {
+            if symbols.iter().all(|it| it.scale != scale) {
+                symbols.extend(Symbols::draw(scale));
+            }
+        }
         for (&id, managed) in &mut self.windows {
             let Some(frame) = frame_of(&self.stack, id, managed) else { continue };
             let bars = &mut self.title_bars;
-            if bars.symbols.as_ref().is_none_or(|symbols| symbols.scale != self.scale) {
-                bars.symbols = Symbols::draw(self.scale);
-            }
+            let screen = self.stack.screen_of(id).map(|screen| screen.id);
+            let scale = scales.iter().find(|(id, _)| Some(*id) == screen).map_or(1.0, |it| it.1);
             let title = managed.title();
             let bar = &mut managed.title_bar;
             bar.id.get_or_insert_with(Id::new);
@@ -296,7 +319,7 @@ impl Winux {
             // Widths that are whole pixels at the usual scales.
             let width = frame.title_width().min(WIDEST_TITLE) / 4 * 4;
             let app_id = managed.app_id.clone();
-            let request = label::Request { title, app_id, width, scale: self.scale };
+            let request = label::Request { title, app_id, width, scale };
             if width <= 0 || bar.asked.as_ref() == Some(&request) {
                 continue;
             }

@@ -29,7 +29,7 @@ pub const BTN_RIGHT: u32 = 0x111;
 
 /// Keeps the pointer on a screen. At the edges it stays on the last row of pixels, so that it still reaches what is
 /// there.
-fn confine(point: Point<f64, Logical>, screen: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+pub fn confine(point: Point<f64, Logical>, screen: Rectangle<i32, Logical>) -> Point<f64, Logical> {
     let within = |value: f64, start: i32, length: i32| {
         let start = f64::from(start);
         value.clamp(start, start + f64::from(length.max(1)) - 0.01)
@@ -56,7 +56,9 @@ impl Winux {
                 self.on_pointer_motion(location, event.time());
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let pos = event.position_transformed(self.desktop_geometry().size);
+                let size = self.picture_size();
+                let place = event.position_transformed((size.w, size.h).into());
+                let pos = self.shown_at((place.x, place.y).into());
                 self.on_pointer_motion(pos, event.time());
             }
             InputEvent::PointerButton { event, .. } => {

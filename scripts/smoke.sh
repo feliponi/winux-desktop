@@ -310,6 +310,18 @@ $(click 7400 '1262 776')
 }
 
 # A window can be dragged to the other screen, and in fullscreen covers only that one.
+# Two screens that the settings swap, the first one with a scale of 2. In the picture it stays on the left.
+case_outputs_scale() {
+    local screens=$'\n[screens.winux-1]\nscale = 2\n[screens.winux-2]\nposition = [-900, 0]'
+    run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED$screens") & exec foot --app-id=left" --input-script "$(script "$1" \
+"2500 move 1000 200
+2700 screenshot target/smoke/case_outputs_scale.ppm")" || return 1
+    has "$1" 'screen "winux-1" at 900,0' && has "$1" 'screen "winux-2" at 0,0' || return 1
+    has "$1" "work_area=0,0,900,752" && has "$1" "work_area=900,0,450,352" || return 1
+    # The taskbar is 48 high: 96 pixels on the first screen.
+    [ "$(pixel target/smoke/case_outputs_scale.ppm 4 712)" = eef2f8 ] && [ "$(pixel target/smoke/case_outputs_scale.ppm 904 712)" != eef2f8 ] &&
+        [ "$(pixel target/smoke/case_outputs_scale.ppm 904 770)" = eef2f8 ] || { echo "the taskbars have the wrong size"; return 1; }
+}
 case_outputs_drag() {
     run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED") & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
 "1900 down alt

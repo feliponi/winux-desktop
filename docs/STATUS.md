@@ -60,7 +60,8 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 1. **Phase 1b, now**, on branch `real-hardware`: Winux on its own, started from a text console, without a desktop around it. See
    [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese) and [how to run it](#on-the-computers-own-screen). Steps 1 to 3 of 6 are
    done: what the screens are drawn on is separate (`backend.rs`), Winux draws on the MacBook's own screen, and pointer, touchpad and
-   keyboard layout work. **Next:** the external screens.
+   keyboard layout work. Step 4, the external screens, is written and
+   ran for a minute on the MacBook with two DisplayLink monitors; **next:** plug them in and out, then the display settings (4b).
 2. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 3. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 4. Window frames, steps 3 to 6.
@@ -125,7 +126,23 @@ The keyboard layout is that of the system (`/etc/default/keyboard` or `/etc/vcon
 Touchpads behave as in GNOME on Ubuntu; there are no settings for this yet. The pointer has the theme of GNOME, and
 24 pixels of the screen whatever the scale (`XCURSOR_THEME`, `XCURSOR_SIZE` change it). X11 programs that draw their own pointer show it larger.
 
-Not there yet: screens besides the first, sleep, a lock screen. When another console comes to the
+**Several screens** (all three ran at once on 2026-12-23, and closing the lid switched the built-in one off; plugging in and
+out is not tried yet): the desktop extends over all of them. Each has its own taskbar, scale and pace of drawing.
+One card draws; DisplayLink adapters are cards of their own and get the finished picture in memory that both can read. Monitors may come
+and go while Winux runs, and under a closed lid the built-in screen is off if there is another one. Until the display settings exist,
+places and scales are in `config.toml`, by the name of the monitor that the log tells:
+
+```toml
+[screens."XEC 1724"]
+position = [1920, 0]
+scale = 1.0
+```
+
+Inside a window the screens are called `winux-1`, `winux-2`, and so on, which is how `case_outputs_scale` tests this.
+
+**Wallpapers of our own:** `assets/wallpapers/`, drawn by `make.py` there. One of them becomes the default when there are packages (Phase 5).
+
+Not there yet: sleep, a lock screen. When another console comes to the
 front, one frame may fail with a warning, because the screen is gone before we are told.
 
 ## Transparency

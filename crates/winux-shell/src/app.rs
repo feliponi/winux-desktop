@@ -32,6 +32,7 @@ use crate::{
     bluetooth::BluetoothView,
     layout::BAR,
     network::{NetworkMenu, NetworkView},
+    notifications::{Action as NotificationAction, Notifications},
     quick::{QuickMenu, Symbols},
     recent,
     start::{self, Start},
@@ -48,7 +49,7 @@ const STEP: i8 = 5;
 pub struct Shell {
     pub config: Config,
     config_path: Option<PathBuf>,
-    control: Control,
+    pub control: Control,
     screens: ShellReceiver,
     pub apps: Vec<App>,
     pub icons: HashMap<String, image::Handle>,
@@ -57,12 +58,13 @@ pub struct Shell {
     /// What the taskbar shows; follows from the fields above.
     pub items: Vec<Item>,
     pub time: DateTime<Local>,
-    system: System,
+    pub system: System,
     pub battery: Option<BatteryView>,
     pub sound: Option<SoundView>,
     pub brightness: Option<u8>,
     pub symbols: Symbols,
     pub quick_menu: Option<QuickMenu>,
+    pub notifications: Notifications,
     pub bluetooth: Option<BluetoothView>,
     pub network: Option<NetworkView>,
     pub network_menu: Option<NetworkMenu>,
@@ -101,6 +103,7 @@ pub enum Message {
     Brightness(u8),
     /// The symbol of the quick settings in this taskbar was clicked.
     QuickMenu(Id),
+    Notification(NotificationAction),
     Bluetooth(bluetooth::Request),
     /// The Bluetooth symbol in this taskbar was clicked.
     BluetoothMenu(Id),
@@ -163,6 +166,7 @@ impl Shell {
             brightness: None,
             symbols: Symbols::new(),
             quick_menu: None,
+            notifications: Notifications::default(),
             bluetooth: None,
             network: None,
             network_menu: None,
@@ -187,7 +191,11 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
-            if self.start.is_some() || self.network_menu.is_some() || self.quick_menu.is_some() {
+            if self.start.is_some()
+                || self.network_menu.is_some()
+                || self.quick_menu.is_some()
+                || self.notifications.panel.is_some()
+            {
                 iced::event::listen_with(menu_input)
             } else {
                 Subscription::none()
@@ -241,6 +249,10 @@ impl Shell {
                 return next_minute();
             }
             Message::System(update) => {
+                // What programs tell the user is private.
+                if let Update::Notification(event) = update {
+                    return self.on_notification(event);
+                }
                 tracing::debug!("system {update:?}");
                 match update {
                     Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
@@ -248,9 +260,11 @@ impl Shell {
                     Update::Sound(sound) => return self.on_sound(sound),
                     Update::Network(network) => return self.on_network(network),
                     Update::Bluetooth(bluetooth) => return self.on_bluetooth(bluetooth),
+                    Update::Notification(_) => {}
                 }
             }
             Message::Sound(request) => self.system.sound(request),
+            Message::Notification(action) => return self.on_notification_action(action),
             Message::Brightness(percent) => {
                 // Do not wait for the answer, or the slider would jump back while it is moved.
                 self.brightness = Some(percent);
@@ -305,6 +319,9 @@ impl Shell {
             Message::Key(id, key) if self.is_start(id) => return self.on_start_key(key),
             Message::Key(id, Named::Escape) if self.is_network(id) => return self.close_network(),
             Message::Key(id, Named::Escape) if self.is_quick(id) => return self.close_quick(),
+            Message::Key(id, Named::Escape) if self.notifications.is_panel(id) => {
+                return self.close_notifications();
+            }
             // A click beside the search field takes the keyboard from it.
             Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
             Message::Scrolled(offset) => {
@@ -351,6 +368,10 @@ impl Shell {
             view.unwrap_or_else(|| iced::widget::space().into())
         } else if let Some(menu) = self.quick_menu.as_ref().filter(|menu| menu.id == id) {
             self.view_quick(menu)
+        } else if self.notifications.is_panel(id) {
+            self.view_notifications()
+        } else if let Some(banner) = self.view_banner(id) {
+            banner
         } else if let Some(switcher) = self.switcher.as_ref().filter(|it| it.id == id) {
             self.view_switcher(switcher)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
@@ -416,6 +437,7 @@ impl Shell {
                 if self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
                     tasks.push(self.close_quick());
                 }
+                tasks.push(self.forget_notifications_on(bar));
                 if let Some(switcher) = self.switcher.take_if(|switcher| switcher.bar == bar) {
                     tasks.push(close(switcher.id));
                 }
@@ -438,6 +460,14 @@ impl Shell {
             window::Event::Closed if self.is_network(id) => self.network_menu = None,
             window::Event::Unfocused if self.is_quick(id) => return self.close_quick(),
             window::Event::Closed if self.is_quick(id) => self.quick_menu = None,
+            window::Event::Unfocused if self.notifications.is_panel(id) => {
+                return self.close_notifications();
+            }
+            window::Event::Closed
+                if self.notifications.is_panel(id) || self.notifications.has_banner(id) =>
+            {
+                self.on_notification_closed(id);
+            }
             window::Event::Opened { size, .. } | window::Event::Resized(size) => {
                 if let Some(bar) = self.bars.iter_mut().find(|bar| bar.id == id) {
                     bar.width = size.width;
@@ -458,6 +488,8 @@ impl Shell {
             || self.is_start(id)
             || self.is_network(id)
             || self.is_quick(id)
+            || self.notifications.is_panel(id)
+            || self.notifications.has_banner(id)
             || self.switcher.as_ref().is_some_and(|switcher| switcher.id == id)
     }
 
@@ -670,12 +702,13 @@ impl Shell {
         self.quick_menu.take().map_or_else(Task::none, |menu| close(menu.id))
     }
 
-    fn close_menus(&mut self) -> Task<Message> {
+    pub fn close_menus(&mut self) -> Task<Message> {
         Task::batch([
             self.close_popup(),
             self.close_start(),
             self.close_network(),
             self.close_quick(),
+            self.close_notifications(),
         ])
     }
 
@@ -754,7 +787,7 @@ impl Shell {
     }
 }
 
-fn close(id: Id) -> Task<Message> {
+pub fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
 }
 

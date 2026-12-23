@@ -448,6 +448,32 @@ $(click 7700 '1080 538')
     layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
 }
 
+# Notifications on the bus of the session: banners, a button, the panel, and no disturbance.
+case_notifications() {
+    local out=${1%.log}.out call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
+    rm -f "$out"
+    run "$1" --command "$(shell_with "$1" "$PINNED") & gdbus monitor --session --dest org.freedesktop.Notifications >$out & exec foot" --input-script "$(script "$1" \
+"3000 run $call Mail 0 foot 'Three new messages' 'Ana: <b>lunch</b> at one?' \"['default', 'Open', 'reply', 'Reply', 'later', 'Later']\" '{}' 20000
+3200 run $call Backup 0 '' 'Backup finished' 'All files were copied.' '[]' '{}' 20000
+4000 screenshot target/smoke/case_notifications.ppm
+4050 state
+$(click 4100 '980 700')
+4700 screenshot target/smoke/case_notifications_answered.ppm
+$(click 4800 '1235 776')
+5500 screenshot target/smoke/case_notifications_panel.ppm
+$(click 5600 '1230 235')
+5800 key esc
+6000 run $call Chat 0 '' 'Quiet please' '' '[]' '{}' 20000
+6200 run $call Power 0 '' 'Battery empty' 'Save your work.' '[]' \"{'urgency': <byte 2>}\" 20000
+7000 screenshot target/smoke/case_notifications_quiet.ppm")" || return 1
+    layout "$1" 1 && expect "the keyboard still on the window" '[ $keyboard = true ]' || return 1
+    grep -q "ActivationToken (uint32 1, '..*')" "$out" && grep -q "ActionInvoked (uint32 1, 'reply')" "$out" &&
+        grep -q "NotificationClosed (uint32 1, uint32 2)" "$out" || { echo "answers: $(tail -n +3 "$out" | tr '\n' ' ')"; return 1; }
+    ! grep -q 'lunch' "$1" || { echo "the text is in the log"; return 1; }
+    local places; places=$(for y in 500 632; do pixel target/smoke/case_notifications.ppm 1100 $y; pixel target/smoke/case_notifications_quiet.ppm 1100 $y; done | paste -sd' ')
+    [[ "$places" =~ ^eef2f8\ [^e]*\ eef2f8\ eef2f8$ ]] || { echo "banners: $places"; return 1; }
+}
+
 # run-shell.sh must not enter a later session whose socket has the same name.
 case_restart_other_session() {
     local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'

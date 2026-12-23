@@ -11,6 +11,7 @@ mod input_script;
 mod keybindings;
 mod render;
 mod screens;
+mod session_bus;
 mod state;
 mod switcher;
 mod taskbar;

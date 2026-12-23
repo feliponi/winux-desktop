@@ -10,7 +10,7 @@ libpulse-binding = "2.30"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
-zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
+zbus = { version = "6.8", default-features = false, features = ["proxy", "service", "tokio"] }
 
 [dev-dependencies]
-zbus = { version = "6.8", default-features = false, features = ["object-manager", "service"] }
+zbus = { version = "6.8", default-features = false, features = ["object-manager"] }

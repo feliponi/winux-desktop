@@ -16,6 +16,7 @@ use crate::{
     app::{Bar, Message, Shell},
     bluetooth::BluetoothView,
     layout::{BAR, CLOCK, Slots},
+    notifications,
     status::{self, BatteryView, SoundView},
     style,
     tasks::Item,
@@ -105,11 +106,22 @@ impl Shell {
             .on_right_press(Message::ItemMenu(bar.id, index))
             .into()
         });
+        // Something new to read.
+        let dot = self
+            .notifications
+            .has_unseen()
+            .then(|| container(space().width(7).height(7)).style(style::dot));
+        let time = text(self.time.format("%H:%M").to_string()).size(12);
         let clock = column![
-            text(self.time.format("%H:%M").to_string()).size(12),
+            row![].push(dot).push(time).spacing(8).align_y(Alignment::Center),
             text(self.time.format("%d/%m/%Y").to_string()).size(12),
         ]
         .align_x(Alignment::End);
+        let open = self.notifications.panel.as_ref().is_some_and(|panel| panel.bar == bar.id);
+        let clock = button(clock)
+            .padding(Padding::from([4, 6]))
+            .style(style::flat(open))
+            .on_press(Message::Notification(notifications::Action::Panel(bar.id)));
         let popup = self.popup.as_ref().filter(|popup| popup.bar == bar.id);
         let sound_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Sound));
         let bluetooth_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Bluetooth));
@@ -126,13 +138,13 @@ impl Shell {
         let status = row![]
             .push(row![].push(quick).push(bluetooth).push(network).push(sound))
             .push(self.battery.as_ref().map(BatteryView::view))
-            .push(clock)
             .spacing(12)
             .align_y(Alignment::Center);
+        let status = row![status, clock].spacing(6).align_y(Alignment::Center);
         let status = container(status)
             .align_right(Length::Fill)
             .center_y(Length::Fill)
-            .padding(Padding::ZERO.right(14.0).left((bar.width - self.status_width()).max(0.0)));
+            .padding(Padding::ZERO.right(8.0).left((bar.width - self.status_width()).max(0.0)));
         let buttons = row![start].extend(buttons).align_y(Alignment::Center).height(Length::Fill);
         container(stack![
             status,

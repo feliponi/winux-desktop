@@ -16,7 +16,7 @@ use winux_system::{
 
 use crate::{
     app::{Bar, Message, Shell},
-    icons, style,
+    icons, notifications, style,
 };
 
 const WIDTH: f32 = 340.0;
@@ -36,13 +36,14 @@ pub struct QuickMenu {
 pub struct Symbols {
     pub panel: image::Handle,
     sun: image::Handle,
+    moon: image::Handle,
     more: image::Handle,
 }
 
 impl Symbols {
     pub fn new() -> Self {
         let draw = |svg| icons::symbol(svg).expect("the built-in symbol is valid");
-        Self { panel: draw(PANEL), sun: draw(SUN), more: draw(MORE) }
+        Self { panel: draw(PANEL), sun: draw(SUN), moon: draw(MOON), more: draw(MORE) }
     }
 }
 
@@ -118,6 +119,16 @@ impl Shell {
                 more: Some(Message::SoundMenu(bar)),
             });
         }
+        // Always the last, so that it does not move the others.
+        let quiet = self.notifications.quiet;
+        tiles.push(Tile {
+            symbol: self.symbols.moon.clone(),
+            name: "Do not disturb",
+            state: if quiet { "On" } else { "Off" }.into(),
+            on: quiet,
+            press: Message::Notification(notifications::Action::Quiet(!quiet)),
+            more: None,
+        });
         tiles
     }
 
@@ -208,6 +219,8 @@ const PANEL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 
 const SUN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 <circle cx="32" cy="32" r="11" fill="none" stroke="#1b1b1b" stroke-width="4"/>
 <path d="M32 6 V12 M32 52 V58 M6 32 H12 M52 32 H58 M14 14 L18 18 M46 46 L50 50 M14 50 L18 46 M46 18 L50 14" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/></svg>"##;
+const MOON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<path d="M26 10 A23 23 0 1 0 54 38 A19 19 0 0 1 26 10 Z" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-linejoin="round"/></svg>"##;
 const MORE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 <path d="M22 10 L44 32 L22 54" fill="none" stroke="#1b1b1b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 

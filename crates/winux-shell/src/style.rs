@@ -39,6 +39,14 @@ pub fn filled(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
+pub fn dot(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(ACCENT)),
+        border: Border { radius: 4.0.into(), ..Border::default() },
+        ..container::Style::default()
+    }
+}
+
 /// One of several things to choose from.
 pub fn choice(selected: bool) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
@@ -110,6 +118,14 @@ pub fn bare(_: &iced::Theme, status: button::Status) -> button::Style {
         text_color: TEXT,
         border: Border { radius: 6.0.into(), ..Border::default() },
         ..button::Style::default()
+    }
+}
+
+/// One of several answers.
+pub fn choice_button(theme: &iced::Theme, status: button::Status) -> button::Style {
+    button::Style {
+        border: Border { color: LINE, width: 1.0, radius: 5.0.into() },
+        ..bare(theme, status)
     }
 }
 

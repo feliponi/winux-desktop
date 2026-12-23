@@ -3,7 +3,7 @@
 use std::{fs, path::Path, process::Command};
 
 use iced::widget::image::Handle;
-use image::{ImageReader, imageops::FilterType};
+use image::{DynamicImage, ImageReader, RgbaImage, imageops::FilterType};
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg::{Options, Tree},
@@ -50,8 +50,17 @@ pub fn load(name: &str, theme: &str) -> Option<Handle> {
 
 fn from_picture(path: &Path) -> Option<Handle> {
     let picture = ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    Some(shrink(&picture))
+}
+
+/// From red, green, blue and opacity of each pixel.
+pub fn from_pixels(width: u32, height: u32, pixels: Vec<u8>) -> Option<Handle> {
+    Some(shrink(&RgbaImage::from_raw(width, height, pixels)?.into()))
+}
+
+fn shrink(picture: &DynamicImage) -> Handle {
     let pixels = picture.resize(SIZE, SIZE, FilterType::CatmullRom).into_rgba8();
-    Some(Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw()))
+    Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw())
 }
 
 /// Draws one of our own symbols.

@@ -4,6 +4,7 @@ mod battery;
 pub mod bluetooth;
 mod brightness;
 pub mod network;
+pub mod notifications;
 mod objects;
 mod pause;
 mod service;
@@ -30,6 +31,8 @@ pub enum Update {
     Sound(Option<Sound>),
     Network(Option<Network>),
     Bluetooth(Option<Bluetooth>),
+    /// From a program, not from the system.
+    Notification(notifications::Event),
 }
 
 /// For changing things. Requests to what is not there have no effect.
@@ -38,6 +41,7 @@ pub struct System {
     sound: sound::Requests,
     network: UnboundedSender<network::Request>,
     bluetooth: UnboundedSender<bluetooth::Request>,
+    notifications: UnboundedSender<notifications::Request>,
 }
 
 impl System {
@@ -52,6 +56,15 @@ impl System {
 
     pub fn bluetooth(&self, request: bluetooth::Request) {
         let _ = self.bluetooth.send(request);
+    }
+
+    /// For answers from another thread.
+    pub fn notifications(&self) -> UnboundedSender<notifications::Request> {
+        self.notifications.clone()
+    }
+
+    pub fn notification(&self, request: notifications::Request) {
+        let _ = self.notifications.send(request);
     }
 
     pub fn network(&self, request: network::Request) {
@@ -74,9 +87,10 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
     let (brightness, mut brightness_changes) = unbounded_channel();
     let (network, mut network_requests) = unbounded_channel();
     let (bluetooth, mut bluetooth_requests) = unbounded_channel();
+    let (notifications, mut notification_requests) = unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     thread::Builder::new().name("system".into()).spawn(move || {
-        runtime.block_on(async {
+        let services = async {
             let bus = match Connection::system().await {
                 Ok(bus) => bus,
                 Err(err) => {
@@ -102,7 +116,19 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
             for err in errors.into_iter().flatten() {
                 tracing::error!("lost a service: {err}");
             }
-        });
+        };
+        let programs = async {
+            let result = async {
+                let bus = Connection::session().await?;
+                let requests = &mut notification_requests;
+                notifications::serve(&bus, requests, |event| report(Update::Notification(event)))
+                    .await
+            };
+            if let Err(err) = result.await {
+                tracing::warn!("cannot receive notifications: {err}");
+            }
+        };
+        runtime.block_on(async { tokio::join!(services, programs) });
     })?;
-    Ok(System { brightness, sound, network, bluetooth })
+    Ok(System { brightness, sound, network, bluetooth, notifications })
 }

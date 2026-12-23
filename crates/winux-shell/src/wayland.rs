@@ -90,14 +90,20 @@ impl Control {
 
     /// Starts an application in front of the current window.
     pub fn launch(&self, app: &App) {
+        let app = app.clone();
+        self.with_token(move |token| start(&app, token.as_deref()));
+    }
+
+    /// Asks for the right to come to the front, for a program that the user has just chosen. `then`
+    /// runs on another thread when the answer arrives.
+    pub fn with_token(&self, then: impl Fn(Option<String>) + Send + Sync + 'static) {
         let shared = &self.0;
         let serial = *shared.serial();
         let (Some(activation), Some(serial)) = (&shared.activation, serial) else {
-            start(app, None);
+            then(None);
             return;
         };
-        // It starts when the token arrives.
-        let token = activation.get_activation_token(&shared.qh, app.clone());
+        let token = activation.get_activation_token(&shared.qh, WithToken(Box::new(then)));
         token.set_serial(serial, &shared.seat);
         token.commit();
         self.flush();
@@ -116,6 +122,9 @@ impl Control {
         }
     }
 }
+
+/// What to do with a token.
+struct WithToken(Box<dyn Fn(Option<String>) + Send + Sync>);
 
 fn start(app: &App, token: Option<&str>) {
     tracing::info!("starting {}", app.id);
@@ -506,18 +515,18 @@ impl State {
     }
 }
 
-impl Dispatch<XdgActivationTokenV1, App> for State {
+impl Dispatch<XdgActivationTokenV1, WithToken> for State {
     fn event(
         _: &mut Self,
         request: &XdgActivationTokenV1,
         event: xdg_activation_token_v1::Event,
-        app: &App,
+        WithToken(then): &WithToken,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let xdg_activation_token_v1::Event::Done { token } = event {
             request.destroy();
-            start(app, Some(&token));
+            then(Some(token));
         }
     }
 }

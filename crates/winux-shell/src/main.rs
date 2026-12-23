@@ -5,6 +5,7 @@ mod bluetooth;
 mod icons;
 mod layout;
 mod network;
+mod notifications;
 mod quick;
 mod recent;
 mod start;

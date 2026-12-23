@@ -55,6 +55,7 @@ use winux_wm::{Screen, Switcher, WindowId, WindowStack};
 use crate::{
     handlers::xdg_shell::Menu,
     screens::Display,
+    session_bus::SessionBus,
     taskbar::TaskbarState,
     windows::{Managed, Unmapped},
 };
@@ -67,6 +68,8 @@ pub struct Winux {
     pub loop_signal: LoopSignal,
     /// Tells the interface about keys that are meant for it.
     pub ipc: Option<winux_ipc::Server>,
+    /// For programs in this session. Without it they use the one of the host.
+    pub session_bus: Option<SessionBus>,
     /// Set while the user chooses a window with the keyboard.
     pub switcher: Option<Switcher>,
 
@@ -180,6 +183,7 @@ impl Winux {
             xwm: None,
             x11_display: None,
             startup_command: None,
+            session_bus: None,
             _cursor_shape_state: CursorShapeManagerState::new::<Self>(&dh),
             taskbars: TaskbarState::new(&dh),
             activation_state: XdgActivationState::new::<Self>(&dh),
@@ -206,15 +210,8 @@ impl Winux {
     /// compositor's own environment would affect its connection to the host desktop.
     pub fn spawn(&self, command: &str) {
         let mut shell = Command::new("sh");
-        shell.arg("-c").arg(command).env("WAYLAND_DISPLAY", &self.socket_name);
-        match self.x11_display {
-            Some(number) => shell.env("DISPLAY", format!(":{number}")),
-            None => shell.env_remove("DISPLAY"),
-        };
-        match &self.ipc {
-            Some(ipc) => shell.env(winux_ipc::SOCKET, ipc.path()),
-            None => shell.env_remove(winux_ipc::SOCKET),
-        };
+        shell.arg("-c").arg(command);
+        self.prepare(&mut shell);
         match shell.spawn() {
             // Collect the exit status so finished programs do not remain as zombies.
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
@@ -222,8 +219,29 @@ impl Winux {
         }
     }
 
+    /// Sets what a program needs to find this session.
+    fn prepare(&self, command: &mut Command) {
+        command.env("WAYLAND_DISPLAY", &self.socket_name);
+        match self.x11_display {
+            Some(number) => command.env("DISPLAY", format!(":{number}")),
+            None => command.env_remove("DISPLAY"),
+        };
+        match &self.ipc {
+            Some(ipc) => command.env(winux_ipc::SOCKET, ipc.path()),
+            None => command.env_remove(winux_ipc::SOCKET),
+        };
+        if let Some(bus) = &self.session_bus {
+            command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+        }
+    }
+
     pub fn run_startup_command(&mut self) {
         if let Some(command) = self.startup_command.take() {
+            // Only now is the display for X11 known, which programs started by the bus need, too.
+            match SessionBus::start(|command| self.prepare(command)) {
+                Ok(bus) => self.session_bus = Some(bus),
+                Err(err) => tracing::warn!("programs use the message bus of the host: {err}"),
+            }
             self.spawn(&command);
         }
     }

@@ -117,6 +117,56 @@ $(click 4300 '684 715')")" || return 1
     grep -q 'pinned = \["Alacritty"\]' "${1%.log}.config/winux/config.toml" || { echo "not unpinned"; return 1; }
 }
 
+# Alt+S, typing and Enter start a program, which then has the keyboard. Escape gives it back.
+case_start_keyboard() {
+    rm -f "${1%.log}.config/winux/recent"
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"2000 key alt+s
+2500 state
+2600 screenshot target/smoke/case_start_keyboard.ppm
+2700 key a
+2750 key l
+2800 key a
+2850 key c
+3100 screenshot target/smoke/case_start_search.ppm
+3200 key enter
+4500 state
+4600 key alt+s
+4900 key down
+4950 key down
+5200 screenshot target/smoke/case_start_recent.ppm
+5300 key esc
+5700 state")" || return 1
+    layout "$1" 1 && expect "the keyboard in the menu" '[ $focused$keyboard = truefalse ]' || return 1
+    has "$1" "window mapped app_id=Alacritty" && layout "$1" 3 &&
+        expect "the new window with the keyboard" '[ $focused$keyboard = truetrue ]' || return 1
+    layout "$1" 5 && expect "the keyboard back" '[ $focused$keyboard = truetrue ]' || return 1
+    [ "$(cat "${1%.log}.config/winux/recent")" = Alacritty ] || { echo "not remembered"; return 1; }
+}
+
+# The menu closes on a second click, a click on a window, and a click on the empty desktop.
+case_start_mouse() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '596 776')
+2500 state
+$(click 2600 '596 776')
+3000 state
+$(click 3100 '596 776')
+$(click 3600 '100 200')
+4000 state
+$(click 4100 '596 776')
+$(click 4600 '1240 60')
+5000 state
+$(click 5100 '596 776')
+5600 screenshot target/smoke/case_start_mouse.ppm
+$(click 5700 '442 150')
+6800 state")" || return 1
+    local open; open=$(grep -oE 'start (opened|closed)' "$1" | cut -d' ' -f2 | paste -sd' ')
+    [ "$open" = "opened closed opened closed opened closed opened closed" ] || { echo "menu: $open"; return 1; }
+    local states; states=$(grep -o 'layout app_id=foot.*' "$1" | grep -o 'keyboard=[a-z]*' | cut -d= -f2 | paste -sd' ')
+    [ "$states" = "false true true true false" ] || { echo "keyboard: $states"; return 1; }
+}
+
 case_taskbar_list() {
     run "$1" --command "$(shell_with "$1" "$PINNED") & foot & exec foot" --input-script "$(script "$1" \
 "$(click 2000 '640 776')

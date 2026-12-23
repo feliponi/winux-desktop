@@ -2,7 +2,7 @@
 
 use iced::{
     Background, Border, Color, Shadow, Vector,
-    widget::{button, container},
+    widget::{button, container, text_input},
 };
 
 pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
@@ -34,6 +34,18 @@ pub fn filled(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
         background: Some(Background::Color(color)),
         border: Border { radius: 2.0.into(), ..Border::default() },
         ..container::Style::default()
+    }
+}
+
+/// A field to type in.
+pub fn field(_: &iced::Theme, _: text_input::Status) -> text_input::Style {
+    text_input::Style {
+        background: Background::Color(Color::WHITE),
+        border: Border { color: LINE, width: 1.0, radius: 5.0.into() },
+        icon: FAINT,
+        placeholder: FAINT,
+        value: TEXT,
+        selection: Color { a: 0.3, ..ACCENT },
     }
 }
 

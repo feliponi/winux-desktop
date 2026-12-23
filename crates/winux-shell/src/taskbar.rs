@@ -41,8 +41,9 @@ impl Shell {
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
         let slots = self.slots(bar);
-        let start = slot(image(self.start_symbol.clone()).width(24).into(), false, slots.width)
-            .on_press(Message::Start);
+        let open = self.start.as_ref().is_some_and(|start| start.bar == bar.id);
+        let start = slot(image(self.start_symbol.clone()).width(24).into(), open, slots.width)
+            .on_press(Message::Start(Some(bar.id)));
         let buttons = self.items.iter().enumerate().map(|(index, item)| {
             let size = ICON.min(slots.width - 8.0).max(0.0);
             let face = column![

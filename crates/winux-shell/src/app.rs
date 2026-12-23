@@ -6,7 +6,9 @@ use chrono::{DateTime, Local, Timelike};
 use iced::{
     Element, Subscription, Task,
     futures::channel::mpsc::{UnboundedReceiver, unbounded},
-    widget::image,
+    keyboard::{self, key::Named},
+    mouse,
+    widget::{image, operation, scrollable::AbsoluteOffset},
     window::{self, Id},
 };
 use iced_exwlshell::{
@@ -18,10 +20,12 @@ use iced_exwlshell::{
 };
 use iced_runtime::{Action, task, window::Action as WindowAction};
 use winux_apps::App;
-use winux_config::Config;
+use winux_config::{Alignment, Config};
 
 use crate::{
     layout::BAR,
+    recent,
+    start::{self, Start},
     taskbar::Popup,
     tasks::{self, Click, Item, Window},
     wayland::Control,
@@ -43,13 +47,18 @@ pub struct Shell {
     pub bars: Vec<Bar>,
     /// The open menu of the taskbar.
     pub popup: Option<Popup>,
+    pub start: Option<Start>,
+    /// Ids of the programs started last, the latest first.
+    pub recent: Vec<String>,
+    recent_path: Option<PathBuf>,
 }
 
 pub struct Bar {
     /// The screen's number in the Wayland registry.
-    screen: u32,
+    pub screen: u32,
     pub id: Id,
     pub width: f32,
+    pub screen_height: f32,
 }
 
 #[to_exwlshell_message]
@@ -62,7 +71,16 @@ pub enum Message {
     Tick,
     Screen(ShellEvent),
     Surface(Id, window::Event),
-    Start,
+    Compositor(winux_ipc::Event),
+    /// Opens or closes the Start menu, on the screen of this taskbar if there is one.
+    Start(Option<Id>),
+    /// The text in the search field changed.
+    Search(String),
+    /// A key that is not for the search field.
+    Key(Id, Named),
+    /// A mouse button was released on a surface.
+    Clicked(Id),
+    Scrolled(f32),
     /// Left click on a button of the taskbar on this surface, by position.
     Item(Id, usize),
     /// Right click.
@@ -81,6 +99,7 @@ impl Shell {
         windows: UnboundedReceiver<Vec<Window>>,
         screens: ShellReceiver,
     ) -> (Self, Task<Message>) {
+        let recent_path = recent::default_path();
         let shell = Self {
             config,
             config_path,
@@ -94,8 +113,12 @@ impl Shell {
             time: Local::now(),
             bars: Vec::new(),
             popup: None,
+            start: None,
+            recent: recent_path.as_deref().map(recent::load).unwrap_or_default(),
+            recent_path,
         };
-        let tasks = [Task::run(windows, Message::Windows), shell.load_apps(), next_minute()];
+        let tasks =
+            [Task::run(windows, Message::Windows), shell.load_apps(), next_minute(), compositor()];
         (shell, Task::batch(tasks))
     }
 
@@ -103,6 +126,11 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
+            if self.start.is_some() {
+                iced::event::listen_with(start_input)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -152,15 +180,35 @@ impl Shell {
                 return next_minute();
             }
             Message::Screen(event) => return self.on_screen(event),
-            Message::Surface(id, event) => self.on_surface(id, &event),
-            Message::Start => tracing::debug!("start"),
+            Message::Surface(id, event) => return self.on_surface(id, &event),
+            Message::Compositor(winux_ipc::Event::ToggleStart) => return self.toggle_start(None),
+            Message::Start(bar) => return self.toggle_start(bar),
+            Message::Search(query) => {
+                let selected = (!query.trim().is_empty()
+                    && !self.start_sections(&query)[0].apps.is_empty())
+                .then_some(0);
+                if let Some(start) = &mut self.start {
+                    start.query = query;
+                    start.selected = selected;
+                }
+                return self.scroll_start(0.0);
+            }
+            Message::Key(id, key) if self.is_start(id) => return self.on_start_key(key),
+            // A click beside the search field takes the keyboard from it.
+            Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
+            Message::Scrolled(offset) => {
+                if let Some(start) = &mut self.start {
+                    start.scroll = offset;
+                }
+            }
             Message::Item(bar, index) => return self.on_item(bar, index),
             Message::ItemMenu(bar, index) => return self.open_popup(bar, index, true),
             Message::Launch(id) => {
                 if let Some(app) = self.app(&id) {
                     self.control.launch(app);
+                    self.remember(&id);
                 }
-                return self.close_popup();
+                return Task::batch([self.close_popup(), self.close_start()]);
             }
             Message::Pin(id, pinned) => {
                 self.pin(id, pinned);
@@ -185,6 +233,8 @@ impl Shell {
     pub fn view(&self, id: Id) -> Element<'_, Message> {
         if let Some(popup) = self.popup.as_ref().filter(|popup| popup.id == id) {
             self.view_popup(popup)
+        } else if let Some(start) = self.start.as_ref().filter(|start| start.id == id) {
+            self.view_start(start)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
             self.view_bar(bar)
         } else {
@@ -200,7 +250,12 @@ impl Shell {
         match event {
             ShellEvent::OutputAdded(info) if self.bars.iter().all(|bar| bar.screen != info.id) => {
                 let id = Id::unique();
-                self.bars.push(Bar { screen: info.id, id, width: 0.0 });
+                self.bars.push(Bar {
+                    screen: info.id,
+                    id,
+                    width: 0.0,
+                    screen_height: info.logical_size.map_or(0.0, |(_, height)| height as f32),
+                });
                 let settings = NewLayerShellSettings {
                     size: LayerSize::fill_width(BAR as u32),
                     layer: Layer::Top,
@@ -216,6 +271,14 @@ impl Shell {
                 };
                 Task::done(Message::NewLayerShell { settings, id })
             }
+            ShellEvent::OutputUpdated(info) => {
+                if let Some(bar) = self.bars.iter_mut().find(|bar| bar.screen == info.id)
+                    && let Some((_, height)) = info.logical_size
+                {
+                    bar.screen_height = height as f32;
+                }
+                Task::none()
+            }
             ShellEvent::OutputRemoved(info) => {
                 let removed = self.bars.iter().position(|bar| bar.screen == info.id);
                 removed.map_or_else(Task::none, |index| close(self.bars.remove(index).id))
@@ -224,8 +287,13 @@ impl Shell {
         }
     }
 
-    fn on_surface(&mut self, id: Id, event: &window::Event) {
+    fn on_surface(&mut self, id: Id, event: &window::Event) -> Task<Message> {
         match event {
+            window::Event::Opened { .. } if self.is_start(id) => {
+                return operation::focus(start::SEARCH);
+            }
+            window::Event::Unfocused if self.is_start(id) => return self.close_start(),
+            window::Event::Closed if self.is_start(id) => self.start = None,
             window::Event::Opened { size, .. } | window::Event::Resized(size) => {
                 if let Some(bar) = self.bars.iter_mut().find(|bar| bar.id == id) {
                     bar.width = size.width;
@@ -235,6 +303,83 @@ impl Shell {
                 self.popup = None;
             }
             _ => {}
+        }
+        Task::none()
+    }
+
+    fn is_start(&self, id: Id) -> bool {
+        self.start.as_ref().is_some_and(|start| start.id == id)
+    }
+
+    fn toggle_start(&mut self, bar: Option<Id>) -> Task<Message> {
+        if self.start.is_some() {
+            return self.close_start();
+        }
+        let close = self.close_popup();
+        let bar = self.bars.iter().find(|other| bar.is_none_or(|bar| bar == other.id));
+        let Some(bar) = bar else { return close };
+        let start = Start::new(bar);
+        let left = self.config.taskbar.alignment == Alignment::Left;
+        let (id, settings) = (start.id, start.settings(bar, left));
+        self.start = Some(start);
+        tracing::debug!("start opened");
+        // Programs may have been installed since the last time.
+        let open = Task::done(Message::NewLayerShell { settings, id });
+        Task::batch([close.chain(open), self.load_apps()])
+    }
+
+    fn close_start(&mut self) -> Task<Message> {
+        self.start.take().map_or_else(Task::none, |start| {
+            tracing::debug!("start closed");
+            close(start.id)
+        })
+    }
+
+    fn on_start_key(&mut self, key: Named) -> Task<Message> {
+        let Some(start) = &self.start else { return Task::none() };
+        let sections = self.start_sections(&start.query);
+        match key {
+            Named::Escape => return self.close_start(),
+            Named::Enter => {
+                let mut apps = sections.iter().flat_map(|section| &section.apps);
+                let app = start.selected.and_then(|selected| apps.nth(selected));
+                return match app.map(|app| app.id.clone()) {
+                    Some(id) => self.update(Message::Launch(id)),
+                    None => Task::none(),
+                };
+            }
+            // These move the cursor in the text.
+            Named::ArrowLeft | Named::ArrowRight if !start.query.is_empty() => {}
+            _ => {
+                let selected = start::step(&sections, start.selected, key);
+                let scroll = selected.map_or(0.0, |selected| {
+                    start::reveal(&sections, selected, start.scroll, start.list_height())
+                });
+                let moved = scroll != start.scroll;
+                if let Some(start) = &mut self.start {
+                    start.selected = selected;
+                }
+                if moved {
+                    return self.scroll_start(scroll);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn scroll_start(&mut self, offset: f32) -> Task<Message> {
+        if let Some(start) = &mut self.start {
+            start.scroll = offset;
+        }
+        operation::scroll_to(start::LIST, AbsoluteOffset { x: 0.0, y: offset })
+    }
+
+    fn remember(&mut self, id: &str) {
+        recent::add(&mut self.recent, id);
+        if let Some(path) = &self.recent_path
+            && let Err(err) = recent::save(path, &self.recent)
+        {
+            tracing::error!("could not save {}: {err}", path.display());
         }
     }
 
@@ -261,7 +406,7 @@ impl Shell {
             Click::Minimize(window) => self.control.minimize(window),
             Click::List => return self.open_popup(bar, index, false),
         }
-        self.close_popup()
+        Task::batch([self.close_popup(), self.close_start()])
     }
 
     /// Opens a menu above a button, or closes it if it is the one that is open.
@@ -269,7 +414,7 @@ impl Shell {
         let same =
             |popup: &Popup| (popup.bar, popup.index, popup.commands) == (bar, index, commands);
         let was_open = self.popup.as_ref().is_some_and(same);
-        let close = self.close_popup();
+        let close = Task::batch([self.close_popup(), self.close_start()]);
         let bar = self.bars.iter().find(|other| other.id == bar);
         let (false, Some(bar), Some(item)) = (was_open, bar, self.items.get(index)) else {
             return close;
@@ -303,6 +448,42 @@ impl Shell {
 
 fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
+}
+
+/// Keys and clicks that concern the Start menu, whether or not a part of it used them.
+fn start_input(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
+    use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
+    match event {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key:
+                keyboard::Key::Named(
+                    key @ (ArrowDown | ArrowLeft | ArrowRight | ArrowUp | Enter | Escape),
+                ),
+            ..
+        }) => Some(Message::Key(id, key)),
+        iced::Event::Mouse(mouse::Event::ButtonReleased(_)) => Some(Message::Clicked(id)),
+        _ => None,
+    }
+}
+
+/// Delivers what the compositor tells us.
+fn compositor() -> Task<Message> {
+    let (sender, receiver) = unbounded();
+    match winux_ipc::connect() {
+        Ok(stream) => drop(std::thread::spawn(move || {
+            for event in winux_ipc::events(stream) {
+                match event {
+                    Ok(event) if sender.unbounded_send(Message::Compositor(event)).is_err() => {
+                        return;
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!("message from the compositor: {err}"),
+                }
+            }
+        })),
+        Err(err) => tracing::warn!("keys such as Alt+S will not work here: {err}"),
+    }
+    Task::stream(receiver)
 }
 
 /// Reports the start of the next minute.

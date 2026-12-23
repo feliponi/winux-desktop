@@ -1,6 +1,13 @@
 //! Compositor state and client connection setup.
 
-use std::{collections::HashMap, ffi::OsString, process::Command, sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    ffi::{OsStr, OsString},
+    path::Path,
+    process::Command,
+    sync::Arc,
+    time::Instant,
+};
 
 use smithay::{
     backend::{
@@ -55,6 +62,8 @@ pub struct Winux {
     pub display_handle: DisplayHandle,
     pub loop_handle: LoopHandle<'static, Winux>,
     pub loop_signal: LoopSignal,
+    /// Tells the interface about keys that are meant for it.
+    pub ipc: Option<winux_ipc::Server>,
 
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub output: Output,
@@ -107,9 +116,11 @@ pub struct Winux {
     /// Host input is ignored while a script controls the session.
     #[cfg(feature = "test-input")]
     pub scripted: bool,
-    /// When the last click ended, until a menu appears.
+    /// When the last click or key happened, until a menu appears.
     #[cfg(feature = "test-input")]
-    pub clicked_at: Option<Instant>,
+    pub input_at: Option<Instant>,
+    #[cfg(feature = "test-input")]
+    pub menu_shown: bool,
 }
 
 impl Winux {
@@ -128,9 +139,15 @@ impl Winux {
         let mut space = Space::default();
         space.map_output(&output, (0, 0));
 
+        let socket_name = listen(display, event_loop)?;
+        let ipc = listen_ipc(&socket_name, event_loop)
+            .inspect_err(|err| tracing::warn!(%err, "the interface cannot be told about keys"))
+            .ok();
+
         Ok(Self {
             start_time: Instant::now(),
-            socket_name: listen(display, event_loop)?,
+            socket_name,
+            ipc,
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,
@@ -174,7 +191,9 @@ impl Winux {
             #[cfg(feature = "test-input")]
             scripted: false,
             #[cfg(feature = "test-input")]
-            clicked_at: None,
+            input_at: None,
+            #[cfg(feature = "test-input")]
+            menu_shown: false,
         })
     }
 
@@ -186,6 +205,10 @@ impl Winux {
         match self.x11_display {
             Some(number) => shell.env("DISPLAY", format!(":{number}")),
             None => shell.env_remove("DISPLAY"),
+        };
+        match &self.ipc {
+            Some(ipc) => shell.env(winux_ipc::SOCKET, ipc.path()),
+            None => shell.env_remove(winux_ipc::SOCKET),
         };
         match shell.spawn() {
             // Collect the exit status so finished programs do not remain as zombies.
@@ -242,6 +265,27 @@ fn listen(
         },
     )?;
     Ok(name)
+}
+
+/// Opens the socket for the interface. The name of the Wayland socket belongs to this session alone,
+/// so a file with that name was left by an earlier one.
+fn listen_ipc(
+    wayland: &OsStr,
+    event_loop: &EventLoop<'static, Winux>,
+) -> Result<winux_ipc::Server, Box<dyn std::error::Error>> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
+    let name = format!("winux-{}.sock", wayland.to_string_lossy());
+    let server = winux_ipc::Server::bind(Path::new(&dir).join(name))?;
+    event_loop.handle().insert_source(
+        Generic::new(server.listener().try_clone()?, Interest::READ, Mode::Level),
+        |_, _, state| {
+            if let Some(ipc) = &mut state.ipc {
+                ipc.accept();
+            }
+            Ok(PostAction::Continue)
+        },
+    )?;
+    Ok(server)
 }
 
 #[derive(Default)]

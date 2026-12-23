@@ -10,7 +10,7 @@ Designed to run alongside existing desktop environments, Winux is an independent
 
 <code>Early development · Proof of concept</code>
 
-The core compositor and window management are working. The desktop shell is under active development, with the taskbar implemented and the Start menu and additional desktop features planned.
+The core compositor and window management are working. The desktop shell is under active development, with the taskbar and Start menu implemented and additional desktop features planned.
 
 Winux currently runs as a nested Wayland session, allowing development and testing without replacing the host desktop.
 
@@ -69,7 +69,7 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [x] Application discovery and launching
 - [x] Initial desktop shell
 - [x] Taskbar foundation
-- [ ] Start menu
+- [x] Start menu
 - [ ] Window switcher
 - [ ] Multi-monitor support
 - [ ] Performance optimization and hardware validation

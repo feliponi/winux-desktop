@@ -23,11 +23,13 @@ use winux_apps::App;
 use winux_config::{Alignment, Config};
 use winux_system::{
     System, Update,
+    network::{self, Network, Password},
     sound::{Kind, Request, Sound},
 };
 
 use crate::{
     layout::BAR,
+    network::{NetworkMenu, NetworkView},
     recent,
     start::{self, Start},
     status::{BatteryView, SoundView},
@@ -55,6 +57,8 @@ pub struct Shell {
     system: System,
     pub battery: Option<BatteryView>,
     pub sound: Option<SoundView>,
+    pub network: Option<NetworkView>,
+    pub network_menu: Option<NetworkMenu>,
     /// One per screen.
     pub bars: Vec<Bar>,
     /// The open menu of the taskbar.
@@ -86,6 +90,13 @@ pub enum Message {
     Tick,
     System(Update),
     Sound(Request),
+    Network(network::Request),
+    /// The network symbol in this taskbar was clicked.
+    NetworkMenu(Id),
+    ChooseNetwork(String),
+    /// The password was changed.
+    Password(Password),
+    SubmitPassword,
     ScrollVolume(mouse::ScrollDelta),
     /// The loudspeaker in this taskbar was clicked.
     SoundMenu(Id),
@@ -135,6 +146,8 @@ impl Shell {
             system,
             battery: None,
             sound: None,
+            network: None,
+            network_menu: None,
             bars: Vec::new(),
             popup: None,
             start: None,
@@ -156,8 +169,8 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
-            if self.start.is_some() {
-                iced::event::listen_with(start_input)
+            if self.start.is_some() || self.network_menu.is_some() {
+                iced::event::listen_with(menu_input)
             } else {
                 Subscription::none()
             },
@@ -216,9 +229,32 @@ impl Shell {
                     // Shown in the quick settings, which do not exist yet.
                     Update::Brightness(_) => {}
                     Update::Sound(sound) => return self.on_sound(sound),
+                    Update::Network(network) => return self.on_network(network),
                 }
             }
             Message::Sound(request) => self.system.sound(request),
+            Message::Network(request) => self.system.network(request),
+            Message::NetworkMenu(bar) => return self.toggle_network(bar),
+            Message::ChooseNetwork(name) => {
+                let network = self.network.as_ref().and_then(|view| view.find(&name));
+                if let (Some(menu), Some(network)) = (&mut self.network_menu, network) {
+                    let (request, task) = menu.choose(network);
+                    if let Some(request) = request {
+                        self.system.network(request);
+                    }
+                    return task;
+                }
+            }
+            Message::Password(password) => {
+                if let Some(menu) = &mut self.network_menu {
+                    menu.type_password(password);
+                }
+            }
+            Message::SubmitPassword => {
+                if let Some(request) = self.network_menu.as_mut().and_then(NetworkMenu::submit) {
+                    self.system.network(request);
+                }
+            }
             Message::ScrollVolume(delta) => {
                 let by = self.sound.as_mut().map_or(0, |view| view.scroll(delta));
                 if by != 0 {
@@ -241,6 +277,7 @@ impl Shell {
                 return self.scroll_start(0.0);
             }
             Message::Key(id, key) if self.is_start(id) => return self.on_start_key(key),
+            Message::Key(id, Named::Escape) if self.is_network(id) => return self.close_network(),
             // A click beside the search field takes the keyboard from it.
             Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
             Message::Scrolled(offset) => {
@@ -255,7 +292,7 @@ impl Shell {
                     self.control.launch(app);
                     self.remember(&id);
                 }
-                return Task::batch([self.close_popup(), self.close_start()]);
+                return self.close_menus();
             }
             Message::Pin(id, pinned) => {
                 self.pin(id, pinned);
@@ -282,6 +319,9 @@ impl Shell {
             self.view_popup(popup)
         } else if let Some(start) = self.start.as_ref().filter(|start| start.id == id) {
             self.view_start(start)
+        } else if let Some(menu) = self.network_menu.as_ref().filter(|menu| menu.id == id) {
+            let view = self.network.as_ref().map(|view| view.view_menu(menu));
+            view.unwrap_or_else(|| iced::widget::space().into())
         } else if let Some(switcher) = self.switcher.as_ref().filter(|it| it.id == id) {
             self.view_switcher(switcher)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
@@ -341,6 +381,9 @@ impl Shell {
                 if self.start.as_ref().is_some_and(|start| start.bar == bar) {
                     tasks.push(self.close_start());
                 }
+                if self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
+                    tasks.push(self.close_network());
+                }
                 if let Some(switcher) = self.switcher.take_if(|switcher| switcher.bar == bar) {
                     tasks.push(close(switcher.id));
                 }
@@ -359,6 +402,8 @@ impl Shell {
             }
             window::Event::Unfocused if self.is_start(id) => return self.close_start(),
             window::Event::Closed if self.is_start(id) => self.start = None,
+            window::Event::Unfocused if self.is_network(id) => return self.close_network(),
+            window::Event::Closed if self.is_network(id) => self.network_menu = None,
             window::Event::Opened { size, .. } | window::Event::Resized(size) => {
                 if let Some(bar) = self.bars.iter_mut().find(|bar| bar.id == id) {
                     bar.width = size.width;
@@ -377,6 +422,7 @@ impl Shell {
         self.bars.iter().any(|bar| bar.id == id)
             || self.popup.as_ref().is_some_and(|popup| popup.id == id)
             || self.is_start(id)
+            || self.is_network(id)
             || self.switcher.as_ref().is_some_and(|switcher| switcher.id == id)
     }
 
@@ -432,7 +478,7 @@ impl Shell {
         if self.start.is_some() {
             return self.close_start();
         }
-        let close = self.close_popup();
+        let close = Task::batch([self.close_popup(), self.close_network()]);
         let bar = self.bars.iter().find(|other| bar.is_none_or(|bar| bar == other.id));
         let Some(bar) = bar else { return close };
         let start = Start::new(bar);
@@ -524,7 +570,49 @@ impl Shell {
             Click::Minimize(window) => self.control.minimize(window),
             Click::List => return self.open_item_menu(bar, index, false),
         }
-        Task::batch([self.close_popup(), self.close_start()])
+        self.close_menus()
+    }
+
+    fn on_network(&mut self, network: Option<Network>) -> Task<Message> {
+        let failed = |view: &Option<NetworkView>| view.as_ref()?.failed().map(String::from);
+        let names = |view: &Option<NetworkView>| view.as_ref().map(NetworkView::names);
+        let (old, old_names) = (failed(&self.network), names(&self.network));
+        match (&mut self.network, network) {
+            (Some(view), Some(network)) => view.network = network,
+            (view, network) => *view = network.map(NetworkView::new),
+        }
+        if self.network.is_none() {
+            return self.close_network();
+        }
+        match (&mut self.network_menu, failed(&self.network)) {
+            (Some(menu), Some(failed)) if old.as_ref() != Some(&failed) => menu.failed(&failed),
+            (Some(menu), _) if old_names != names(&self.network) => menu.reordered(),
+            _ => Task::none(),
+        }
+    }
+
+    fn is_network(&self, id: Id) -> bool {
+        self.network_menu.as_ref().is_some_and(|menu| menu.id == id)
+    }
+
+    fn toggle_network(&mut self, bar: Id) -> Task<Message> {
+        let was_open = self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar);
+        let close = self.close_menus();
+        let bar = self.bars.iter().find(|other| other.id == bar);
+        let (false, Some(bar)) = (was_open, bar) else { return close };
+        let menu = NetworkMenu::new(bar);
+        let (id, settings) = (menu.id, menu.settings(bar));
+        self.network_menu = Some(menu);
+        self.system.network(network::Request::Scan);
+        close.chain(Task::done(Message::NewLayerShell { settings, id }))
+    }
+
+    fn close_network(&mut self) -> Task<Message> {
+        self.network_menu.take().map_or_else(Task::none, |menu| close(menu.id))
+    }
+
+    fn close_menus(&mut self) -> Task<Message> {
+        Task::batch([self.close_popup(), self.close_start(), self.close_network()])
     }
 
     fn on_sound(&mut self, sound: Option<Sound>) -> Task<Message> {
@@ -556,7 +644,7 @@ impl Shell {
             };
             same && popup.bar == bar
         });
-        let close = Task::batch([self.close_popup(), self.close_start()]);
+        let close = self.close_menus();
         let bar = self.bars.iter().find(|other| other.id == bar);
         let (false, Some(bar)) = (was_open, bar) else { return close };
         let popup = Popup { id: Id::unique(), bar: bar.id, menu };
@@ -594,8 +682,8 @@ fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
 }
 
-/// Keys and clicks that concern the Start menu, whether or not a part of it used them.
-fn start_input(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
+/// Keys and clicks that concern the Start menu or the network panel, whether or not a part of it used them.
+fn menu_input(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
     use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
     match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {

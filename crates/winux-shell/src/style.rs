@@ -2,7 +2,7 @@
 
 use iced::{
     Background, Border, Color, Shadow, Vector,
-    widget::{button, container, slider, text_input},
+    widget::{button, container, slider, text_input, toggler},
 };
 
 pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
@@ -64,6 +64,41 @@ pub fn level(_: &iced::Theme, status: slider::Status) -> slider::Style {
             border_width: 3.0,
             border_color: Color::WHITE,
         },
+    }
+}
+
+pub fn switch(_: &iced::Theme, status: toggler::Status) -> toggler::Style {
+    let on = matches!(
+        status,
+        toggler::Status::Active { is_toggled: true }
+            | toggler::Status::Hovered { is_toggled: true }
+    );
+    toggler::Style {
+        background: Background::Color(if on { ACCENT } else { Color::WHITE }),
+        background_border_width: 1.0,
+        background_border_color: if on { ACCENT } else { FAINT },
+        foreground: Background::Color(if on { Color::WHITE } else { FAINT }),
+        foreground_border_width: 0.0,
+        foreground_border_color: Color::TRANSPARENT,
+        text_color: None,
+        border_radius: None,
+        padding_ratio: 0.2,
+    }
+}
+
+/// A button that does something at once.
+pub fn action(_: &iced::Theme, status: button::Status) -> button::Style {
+    let light = match status {
+        button::Status::Active => 1.0,
+        button::Status::Hovered => 0.9,
+        button::Status::Pressed => 0.75,
+        button::Status::Disabled => 0.4,
+    };
+    button::Style {
+        background: Some(Background::Color(Color { a: light, ..ACCENT })),
+        text_color: Color::WHITE,
+        border: Border { radius: 5.0.into(), ..Border::default() },
+        ..button::Style::default()
     }
 }
 

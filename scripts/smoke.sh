@@ -377,6 +377,33 @@ $(click 5300 '1085 528')
     [ "$(pixel target/smoke/case_sound_menu.ppm 1230 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
 }
 
+# type <time> <letters>: a line for each key, 40 ms apart.
+type() { local at=$1 i; for ((i = 0; i < ${#2}; i++)); do echo "$((at + i * 40)) key ${2:i:1}"; done; }
+
+# Connecting to a network from the panel, first with a wrong password.
+case_network() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1059 776')
+3700 screenshot target/smoke/case_network.ppm
+$(click 3800 '1000 409')
+$(type 4100 flat)
+4400 screenshot target/smoke/case_network_password.ppm
+4450 key enter
+5700 screenshot target/smoke/case_network_failed.ppm
+$(type 5800 cassette)
+6300 key enter
+7500 screenshot target/smoke/case_network_connected.ppm
+$(click 7600 '1230 321')
+8100 screenshot target/smoke/case_network_off.ppm
+8200 key esc
+8700 state")" || return 1
+    local link='name: "Home", strength: 3, security: Password, known: '
+    has "$1" 'failed: Some("Home")' && has "$1" "${link}true, link: Connected" && has "$1" "enabled: false" || return 1
+    [ "$(grep -o 'system Network.*' "$1" | tail -n1 | grep -o 'failed: .*')" = "failed: None }) }))" ] || { echo "it still counts as failed"; return 1; }
+    ! grep -qE 'cassette|"flat' "$1" || { echo "the password is in the log"; return 1; }
+    layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
+}
+
 # run-shell.sh must not enter a later session whose socket has the same name.
 case_restart_other_session() {
     local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'
@@ -408,7 +435,8 @@ row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126
 seen = {color for y in range(764, 790) for color in row(y)}
 print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
     done
-    [ "$colors" = " k kg kr -" ] || { echo "battery colors:$colors"; return 1; }
+    # Without a battery, the symbol of the network with its red cross moves there.
+    [ "$colors" = " k kg kr r" ] || { echo "battery colors:$colors"; return 1; }
 }
 
 # The brightness keys change the screen, through the service of the system.

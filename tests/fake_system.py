@@ -2,8 +2,9 @@
 
 Usage: fake_system.py <directory> <command...>
 The directory gets the address of the bus (`bus`) and a fake screen (`backlight/screen/brightness`).
-There is a sound server with two outputs and two microphones, and a battery with 80 percent. `fake_system.py <directory> battery <state> <percent> <present>`
-changes it later, with the states of UPower: 1 is charging, 2 is discharging.
+There are networks (see fake_networkmanager.py), a sound server with two outputs and two microphones,
+and a battery with 80 percent. `fake_system.py <directory> battery <state> <percent> <present>`
+changes the battery later, with the states of UPower: 1 is charging, 2 is discharging.
 """
 
 import os
@@ -58,6 +59,7 @@ def main(directory, command):
         session = "/org/freedesktop/login1/session/auto"
         for arguments in (
             ["--template", "upower"],
+            ["--template", str(pathlib.Path(__file__).absolute().parent / "fake_networkmanager.py")],
             ["org.freedesktop.login1", session, "org.freedesktop.login1.Session"],
         ):
             mock = [sys.executable, "-m", "dbusmock", "--system", *arguments]

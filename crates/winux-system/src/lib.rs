@@ -2,6 +2,7 @@
 
 mod battery;
 mod brightness;
+pub mod network;
 mod pause;
 mod service;
 pub mod sound;
@@ -10,6 +11,7 @@ mod testing;
 
 use std::{io, thread};
 
+use network::Network;
 use sound::Sound;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use zbus::Connection;
@@ -23,18 +25,24 @@ pub enum Update {
     /// Of the built-in screen, in percent.
     Brightness(Option<u8>),
     Sound(Option<Sound>),
+    Network(Option<Network>),
 }
 
 /// For changing things. Requests to what is not there have no effect.
 pub struct System {
     brightness: UnboundedSender<i8>,
     sound: sound::Requests,
+    network: UnboundedSender<network::Request>,
 }
 
 impl System {
     /// Makes the built-in screen brighter or darker by some percent.
     pub fn change_brightness(&self, by: i8) {
         let _ = self.brightness.send(by);
+    }
+
+    pub fn network(&self, request: network::Request) {
+        let _ = self.network.send(request);
     }
 
     pub fn sound(&self, request: sound::Request) {
@@ -51,6 +59,7 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
     let report_sound = report.clone();
     let sound = sound::start(None, move |sound| report_sound(Update::Sound(sound)))?;
     let (brightness, mut brightness_changes) = unbounded_channel();
+    let (network, mut network_requests) = unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     thread::Builder::new().name("system".into()).spawn(move || {
         runtime.block_on(async {
@@ -67,11 +76,14 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
                 brightness::follow(&bus, &dir, &mut brightness_changes, |percent| {
                     report(Update::Brightness(percent));
                 }),
+                network::follow(&bus, &mut network_requests, |network| {
+                    report(Update::Network(network));
+                }),
             );
-            for err in [results.0.err(), results.1.err()].into_iter().flatten() {
+            for err in [results.0.err(), results.1.err(), results.2.err()].into_iter().flatten() {
                 tracing::error!("lost a service: {err}");
             }
         });
     })?;
-    Ok(System { brightness, sound })
+    Ok(System { brightness, sound, network })
 }

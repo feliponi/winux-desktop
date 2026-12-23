@@ -70,6 +70,21 @@ impl<T: PartialEq + Debug> States<T> {
         let wait = async { while self.0.recv().await.expect("still following") != wanted {} };
         timeout(Duration::from_secs(10), wait).await.unwrap_or_else(|_| panic!("no {wanted:?}"));
     }
+
+    /// Waits for a state that fits, and returns it.
+    pub async fn wait(&mut self, fits: impl Fn(&T) -> bool) -> T {
+        let mut last = None;
+        let wait = async {
+            loop {
+                match self.0.recv().await.expect("still following") {
+                    Some(state) if fits(&state) => return state,
+                    other => last = other,
+                }
+            }
+        };
+        let result = timeout(Duration::from_secs(10), wait).await;
+        result.unwrap_or_else(|_| panic!("the wanted state did not come, the last was {last:?}"))
+    }
 }
 
 /// Follows a service beside the steps of a test.

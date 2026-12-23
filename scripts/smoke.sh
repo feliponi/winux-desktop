@@ -3,10 +3,14 @@
 # Usage: scripts/smoke.sh [case ...]   Logs are kept in target/smoke/.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
+BIN=${WINUX_BIN:-$LOGS/winux-compositor}
 mkdir -p "$LOGS"
+# The Python of the system has the modules for the fake services; an active virtual environment does not.
+export PATH=/usr/bin:$PATH
 [ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings || exit 1
+# A copy, because any other `cargo build` replaces the original with one that lacks --input-script.
+[ -n "${WINUX_BIN:-}" ] || cp --remove-destination target/debug/winux-compositor "$BIN" || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
@@ -587,10 +591,11 @@ case_battery() {
     local name colors=; for name in "" _charging _low _none; do
         colors+=" $(python3 -I -c 'import sys
 data = open(sys.argv[1], "rb").read(); start = data.index(b"\n") + 1
-row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126, 1140)]
+row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126, 1146)]
 seen = {color for y in range(764, 790) for color in row(y)}
 print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
     done
+    # The symbol moves by some pixels with the font of the clock.
     # Without a battery, the symbol of the network with its red cross moves there.
     [ "$colors" = " k kg kr r" ] || { echo "battery colors:$colors"; return 1; }
 }

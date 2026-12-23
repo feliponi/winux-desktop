@@ -127,13 +127,13 @@
     <article class="feature">
       <div class="feature-text">
         <h3>A taskbar that does its job</h3>
-        <p>Pin what you use, see what is running, and right-click to close windows or unpin an app. Sound and battery sit beside the clock.</p>
+        <p>Pin what you use, see what is running, and right-click to close windows or unpin an app. Quick settings, Bluetooth, network, sound and battery sit beside the clock, and a click on the clock shows your notifications.</p>
         <ul class="marks">
           <li>Click an app to bring it forward, click again to minimize</li>
           <li>Centered or aligned to the left</li>
           <li>Volume, mute and the choice of device in one small menu</li>
         </ul>
-        <p class="aside"><strong>In development.</strong> Sound and battery are built and tested against simulated devices, as in this picture. Checks on a real laptop come next.</p>
+        <p class="aside"><strong>In development.</strong> Sound, battery, Wi-Fi and Bluetooth are built and tested against simulated devices. Checks on a real laptop come next. The picture shows the sound menu of an earlier build.</p>
       </div>
       <img class="shot" loading="lazy" src="assets/images/sound-detail-800.webp" srcset="assets/images/sound-detail-800.webp 800w, assets/images/sound-detail-1200.webp 1200w" sizes="(max-width: 860px) 92vw, 680px" width="1200" height="900" alt="The sound menu above the taskbar, with volume sliders for output and microphone and a list of devices for each. The taskbar shows a loudspeaker, a battery at 80% and the clock.">
     </article>
@@ -183,7 +183,7 @@
     <div><dt>Rust</dt><dd>The language of the whole project. The rules for placing and stacking windows live in a crate of their own, tested without a display.</dd></div>
     <div><dt>Wayland</dt><dd>The protocol between applications, compositor and shell. The taskbar controls windows through it too.</dd></div>
     <div><dt>Smithay</dt><dd>The library under the compositor. It handles the Wayland groundwork, and Winux decides how windows behave.</dd></div>
-    <div><dt>Iced</dt><dd>The interface toolkit behind the taskbar, Start menu, switcher and sound menu.</dd></div>
+    <div><dt>Iced</dt><dd>The interface toolkit behind the taskbar, Start menu, switcher, panels and settings app.</dd></div>
     <div><dt>wgpu</dt><dd>Lets the shell draw with the GPU. On the project’s test laptop, moving a full menu took 8 ms per frame instead of 33 ms on the CPU.</dd></div>
     <div><dt>XWayland</dt><dd>Runs X11 programs. Winux manages their windows itself, alongside the Wayland ones.</dd></div>
   </dl>
@@ -207,6 +207,8 @@
           <li><b>Start menu</b> Search, pinned and recent apps</li>
           <li><b>Window switcher</b> Ordered by last use</li>
           <li><b>Application discovery</b> Finds and launches installed apps</li>
+          <li><b>Notifications</b> Banners with buttons, a list of recent ones, do not disturb</li>
+          <li><b>Settings app</b> Wallpaper, taskbar, sound and network, applied at once</li>
           <li><b>X11 programs</b> Through XWayland</li>
           <li><b>Several screens</b> Tested with simulated screens only</li>
         </ul>
@@ -214,8 +216,7 @@
       <section class="lane next" aria-labelledby="lane-next">
         <h3 id="lane-next">In development</h3>
         <ul>
-          <li><b>Sound, battery and brightness</b> Built; checks on a real laptop still open</li>
-          <li><b>Network controls</b> The next step</li>
+          <li><b>Quick settings</b> Sound, brightness, battery, Wi-Fi and Bluetooth are built and tested with simulated devices; checks on a real laptop come next</li>
           <li><b>Everyday applications</b> Browsers, office and graphics apps still to be tested in full</li>
           <li><b>Performance</b> Measurements on real hardware</li>
         </ul>
@@ -223,11 +224,10 @@
       <section class="lane later" aria-labelledby="lane-later">
         <h3 id="lane-later">Planned</h3>
         <ul>
-          <li><b>Bluetooth, quick settings, notifications</b></li>
-          <li><b>Settings app</b></li>
           <li><b>A session of its own</b> Running without another desktop around it</li>
-          <li><b>Snap layouts, workspaces and themes</b></li>
+          <li><b>Login screen entry</b> One more choice beside your current desktop</li>
           <li><b>Lock screen and screen sharing</b></li>
+          <li><b>Snap layouts, workspaces and themes</b></li>
           <li><b>Terminal and file manager</b> Native to Winux</li>
           <li><b>Packages</b> For .deb and .rpm systems</li>
         </ul>
@@ -241,7 +241,7 @@
     <h2 id="start-title">Run it in a window</h2>
     <p>If you are comfortable building software from source, you can try Winux without touching your current setup. It opens as a window on your Wayland desktop, and closing that window ends it.</p>
     <p>There are no packages yet, and Winux can’t be chosen from a login screen. Building is tested on Ubuntu 26.04.</p>
-    <p class="aside"><strong>Good to know:</strong> the sound and brightness controls act on your real computer, even inside the window.</p>
+    <p class="aside"><strong>Good to know:</strong> the controls for sound, brightness, Wi-Fi and Bluetooth act on your real computer, even inside the window.</p>
     <ul class="links">
       <li><a href="https://github.com/feliponi/winux-desktop">Repository</a></li>
       <li><a href="https://github.com/feliponi/winux-desktop/tree/main/crates">Source code</a></li>
@@ -274,10 +274,11 @@ cargo build --release</code></pre>
 <section class="community" id="community" aria-labelledby="community-title">
   <div class="wrap">
     <h2 id="community-title">Help shape the future of Winux</h2>
-    <p>The project is young enough for feedback to shape how things work. Try it on your machine, tell us what broke, suggest what is missing, or pick up some code.</p>
+    <p>The project is young enough for feedback to shape how things work. Try it on your machine, tell us what broke, suggest what is missing, or pick up some code. A donation on Ko-fi helps too.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/feliponi/winux-desktop/issues">Report a bug or share an idea</a>
       <a class="button" href="https://github.com/feliponi/winux-desktop">Contribute on GitHub</a>
+      <a class="button" href="https://ko-fi.com/feliponi/goal?g=1">Support on Ko-fi</a>
     </div>
   </div>
 </section>
@@ -294,6 +295,7 @@ cargo build --release</code></pre>
       <li><a href="https://github.com/feliponi/winux-desktop">GitHub</a></li>
       <li><a href="https://github.com/feliponi/winux-desktop/tree/main/docs">Documentation</a></li>
       <li><a href="https://github.com/feliponi/winux-desktop/issues">Issues</a></li>
+      <li><a href="https://ko-fi.com/feliponi/goal?g=1">Support on Ko-fi</a></li>
     </ul>
     <p class="legal">Winux is an independent open-source project inspired by the Windows 11 user experience. It is not affiliated with or endorsed by Microsoft. Windows is a trademark of the Microsoft group of companies.</p>
   </div>

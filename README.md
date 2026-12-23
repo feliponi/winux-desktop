@@ -13,7 +13,7 @@ Designed to run alongside existing desktop environments, Winux is an independent
 
 <code>Early development · Proof of concept</code>
 
-The core compositor and window management are working. The desktop shell is under active development, with the taskbar and Start menu implemented and additional desktop features planned.
+The core compositor and window management are working. The desktop shell is under active development, with the taskbar, Start menu, quick settings, notifications and a settings application implemented. The controls for battery, brightness, Wi-Fi and Bluetooth have only been tested with simulated devices so far.
 
 Winux currently runs as a nested Wayland session, allowing development and testing without replacing the host desktop.
 
@@ -75,8 +75,12 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [x] Start menu
 - [x] Window switcher
 - [x] Multi-monitor support (simulated screens; real monitors not tested yet)
+- [x] Notifications
+- [x] Settings application
+- [x] Quick settings: sound, brightness, battery, Wi-Fi, Bluetooth (simulated devices; real hardware not tested yet)
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
+- [ ] Lock screen and screen sharing
 - [ ] Native terminal application
 - [ ] Native file manager, with fast copying that never blocks
 
@@ -85,6 +89,10 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 Winux is an evolving open-source project. Contributions, ideas, testing, and feedback are welcome.
 
 Please check the project documentation before submitting changes.
+
+## Support the project
+
+If you like Winux and want to help it grow, you can [support it on Ko-fi](https://ko-fi.com/feliponi/goal?g=1).
 
 ## License
 

@@ -36,7 +36,7 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
 step 6.
 
-To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
+To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
 ## Phase 3, part A
 

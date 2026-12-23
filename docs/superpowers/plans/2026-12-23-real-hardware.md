@@ -14,6 +14,7 @@
 2. **Imagem na tela do MacBook:** 2560x1600, com escala. O programa escolhe sozinho: janela dentro de outro desktop, tela inteira no console.
 3. **Teclado, touchpad e ponteiro:** toque para clicar, rolagem com dois dedos, layout do seu teclado e cursor próprio, que hoje é desenhado pelo GNOME.
 4. **Vários monitores** (antecipado em 2026-12-23, a pedido): a área de trabalho se estende, com uma barra de tarefas em cada tela e uma escala para cada uma. Ligar e desligar com o Winux aberto. Os seus dois externos usam DisplayLink: cada um aparece como uma placa separada, sem aceleração, para a qual a imagem é copiada.
+   **4b. Página Display nas Settings** (pedida em 2026-12-23), como no Windows 11: arrastar os monitores para posicionar, resolução, frequência, escala, tela principal, ligar e desligar cada tela. As escolhas ficam guardadas por monitor. Uma mudança não confirmada em 15 segundos é desfeita.
 5. **Trocar e voltar:** Ctrl+Alt+F1 a F12 (já feito na etapa 2, por segurança), fechar e abrir a tampa, suspender, e sair com o console funcionando.
 6. **Fechamento:** uma hora de uso, memória, CPU em repouso, fluidez, documentação e revisão independente.
 

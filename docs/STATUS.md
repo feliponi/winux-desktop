@@ -71,6 +71,8 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 **Required before Winux AI is continued** (decided on 2026-12-23): Winux can be the everyday desktop of one computer. That means:
 
 - [ ] External screens, also through DisplayLink, plugged in and out while it runs (step 4 of Phase 1b)
+- [ ] Display settings, as in Windows 11: arrange the screens by dragging, resolution, refresh rate, scale, main screen.
+      A change that is not confirmed is undone by itself (step 4b of Phase 1b)
 - [ ] Closing the lid, sleeping and waking up (step 5 of Phase 1b)
 - [ ] An hour of everyday use without a fault (step 6 of Phase 1b)
 - [ ] An entry on the login screen

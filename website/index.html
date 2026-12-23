@@ -33,6 +33,7 @@
     <nav id="nav-links" aria-label="Main">
       <a href="#about">About</a>
       <a href="#features">Features</a>
+      <a href="#winux-ai">Winux AI</a>
       <a href="#technology">Technology</a>
       <a href="#roadmap">Roadmap</a>
       <a class="nav-github" href="https://github.com/feliponi/winux-desktop">GitHub</a>
@@ -156,6 +157,48 @@
   </div>
 </section>
 
+<!-- WINUX AI
+     Source: docs/winux-ai.md (idea, stages) and docs/winux-ai-results.md (measurements). Keep apart what
+     works and what is only planned. -->
+<section class="ai" id="winux-ai" aria-labelledby="ai-title">
+  <div class="wrap">
+    <div class="split-head">
+      <h2 id="ai-title">Winux AI: help that belongs to the desktop</h2>
+      <p>You should not have to install AI into Winux, set up a server or paste an API key. The idea is an assistant that is part of the desktop, like the taskbar: you say what you want in your own words, and it works with you, on your computer.</p>
+    </div>
+
+    <dl class="parts promises">
+      <div><dt>Quiet by design</dt><dd>It is to act only when you ask, or while the computer is not in use. The first key or touch is to end anything it does in the background.</dd></div>
+      <div><dt>On your computer</dt><dd>Language models are to run locally, without an account or a cloud service. The internet is used only for requests that need it, such as the weather.</dd></div>
+      <div><dt>You stay in charge</dt><dd>The model may propose, ordinary code decides what is allowed. Background work only reads and prepares, and without AI the desktop is complete.</dd></div>
+    </dl>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>The first step: ask for the weather</h3>
+        <p>Write “weather for the weekend” or “previsão do tempo em Lisboa” in the Start menu, press Enter, and the forecast appears right there.</p>
+        <ul class="marks">
+          <li>Understands English and Portuguese</li>
+          <li>Sends nothing while you type, and never guesses where you are</li>
+          <li>Runs in a program of its own, which ends after the answer</li>
+        </ul>
+        <p class="aside"><strong>In development.</strong> There is no language model in it yet: fixed rules recognize the request. It is the ground on which the rest is to be built.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/weather-800.webp" srcset="assets/images/weather-800.webp 800w, assets/images/weather-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="The Start menu with “previsao do tempo em lisboa” typed into the search field. Below it is a card in Portuguese with the forecast for Lisbon: seven days with symbols, temperatures and the chance of rain.">
+    </article>
+
+    <h3 class="path-title">How it is meant to grow</h3>
+    <ol class="path">
+      <li class="now"><span>In development</span><b>Answers in Start</b> Simple requests, recognized by fixed rules. The weather is the first.</li>
+      <li><span>Planned</span><b>Actions with permission</b> A short list of things it can do on the desktop, each checked before it happens and easy to stop.</li>
+      <li><span>Being studied</span><b>A local language model</b> To understand requests that no rule foresees, and to sum up what you would have to read.</li>
+      <li><span>Planned</span><b>Working beside you</b> Several steps across your programs, with every step visible, and the mouse yours at any moment.</li>
+      <li><span>Planned</span><b>Useful while you are away</b> Summaries and suggestions prepared after five minutes without input, waiting when you return.</li>
+    </ol>
+    <p class="aside path-note">Why not a model right away? We measured three small ones on the project’s laptop. The best solved 39 of 40 test tasks, but took about 15 seconds for each and 3 GB of memory, and failed on half of six requests from everyday use. That is not good enough yet. The <a href="https://github.com/feliponi/winux-desktop/blob/main/docs/winux-ai-results.md">results</a> and the <a href="https://github.com/feliponi/winux-desktop/blob/main/docs/winux-ai.md">full plan</a> are public.</p>
+  </div>
+</section>
+
 <section class="technology wrap" id="technology" aria-labelledby="technology-title">
   <div class="split-head">
     <h2 id="technology-title">Two programs, kept apart on purpose</h2>
@@ -219,6 +262,7 @@
           <li><b>Quick settings</b> Sound, brightness, battery, Wi-Fi and Bluetooth are built and tested with simulated devices; checks on a real laptop come next</li>
           <li><b>Everyday applications</b> Browsers, office and graphics apps still to be tested in full</li>
           <li><b>Performance</b> Measurements on real hardware</li>
+          <li><b><a href="#winux-ai">Winux AI</a>: first step</b> Weather forecasts in the Start menu, without a language model</li>
         </ul>
       </section>
       <section class="lane later" aria-labelledby="lane-later">
@@ -229,6 +273,7 @@
           <li><b>Lock screen and screen sharing</b></li>
           <li><b>Snap layouts, workspaces and themes</b></li>
           <li><b>Packages</b> For .deb and .rpm systems</li>
+          <li><b><a href="#winux-ai">Winux AI</a>: the assistant</b> Actions with permission, then a local language model, then work across programs</li>
         </ul>
       </section>
     </div>
@@ -252,7 +297,7 @@
     <li>
       <h3>Install the requirements</h3>
       <p>You also need Rust from <a href="https://rustup.rs">rustup</a>, which picks the right version by itself.</p>
-      <pre tabindex="0"><code>sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
+      <pre tabindex="0"><code>sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev \
   libegl-dev libgles-dev libpulse-dev mold xwayland foot</code></pre>
     </li>
     <li>

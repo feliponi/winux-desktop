@@ -148,6 +148,19 @@ h1 span { display: block; color: var(--blue); }
 .keys > div:first-child { border-top: 1px solid var(--line); }
 kbd { display: inline-block; padding: 1px 8px 2px; border: 1px solid #46515f; border-bottom-width: 2px; border-radius: 5px; background: var(--raised); color: var(--text); font: .875rem/1.5 var(--sans); }
 
+/* Winux AI */
+
+.ai { margin-top: var(--gap); padding-block: clamp(72px, 9vw, 120px); background: var(--raised); border-block: 1px solid var(--line); }
+.promises { margin-top: 56px; }
+.path-title { margin-top: clamp(72px, 9vw, 120px); }
+.path { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 28px; }
+.path li { padding: 18px 20px 0 0; border-top: 3px solid #46515f; color: var(--muted); font-size: 1rem; line-height: 1.45; }
+.path .now { border-color: var(--blue); }
+.path span { display: block; font-size: .875rem; }
+.path .now span { color: var(--blue); }
+.path b { display: block; margin: 4px 0; color: var(--text); font-size: 1.125rem; font-weight: 600; }
+.path-note { max-width: 80ch; margin-top: 36px; }
+
 /* Technology */
 
 .split-head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px 72px; align-items: end; }
@@ -226,6 +239,7 @@ pre { margin-top: 14px; padding: 18px 20px; overflow-x: auto; border: 1px solid 
   .feature, .flip { grid-template-columns: minmax(0, 1fr); }
   .flip .shot { order: 0; }
   .lanes { grid-template-columns: minmax(0, 1fr); }
+  .path { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 
 @media (max-width: 700px) {

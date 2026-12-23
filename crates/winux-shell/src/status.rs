@@ -3,7 +3,7 @@
 use iced::{
     Alignment, Element, Length, Padding,
     mouse::ScrollDelta,
-    widget::{button, column, container, image, mouse_area, row, slider, space, text},
+    widget::{self, column, container, image, mouse_area, row, slider, space, text},
     window::Id,
 };
 use winux_system::{
@@ -15,8 +15,8 @@ use crate::{app::Message, icons, style, taskbar::entry};
 
 /// Space that the battery takes in the taskbar.
 pub const BATTERY: f32 = 70.0;
-/// Space that the loudspeaker takes.
-pub const SOUND: f32 = 38.0;
+/// Space for the loudspeaker, and as much for the network.
+pub const BUTTON: f32 = 38.0;
 pub const SOUND_MENU: f32 = 320.0;
 const ROW: f32 = 34.0;
 const SLIDER: f32 = 44.0;
@@ -47,6 +47,16 @@ impl BatteryView {
         .align_y(Alignment::Center)
         .into()
     }
+}
+
+/// A symbol of the taskbar that opens something.
+pub fn button(symbol: &image::Handle, open: bool) -> widget::Button<'static, Message> {
+    let symbol = image(symbol.clone()).width(22).height(22);
+    widget::button(container(symbol).center(Length::Fill))
+        .padding(0)
+        .width(BUTTON)
+        .height(36)
+        .style(style::flat(open))
 }
 
 /// Sound devices and how they are drawn.
@@ -89,13 +99,8 @@ impl SoundView {
     /// The loudspeaker in the taskbar, if there is something to control.
     pub fn view(&self, bar: Id, open: bool) -> Option<Element<'_, Message>> {
         let device = self.sound.chosen(Kind::Output)?;
-        let symbol = image(self.symbol(Kind::Output, device)).width(22).height(22);
-        let button = button(container(symbol).center(Length::Fill))
-            .padding(0)
-            .width(SOUND)
-            .height(36)
-            .style(style::flat(open))
-            .on_press(Message::SoundMenu(bar));
+        let button = button(&self.symbol(Kind::Output, device), open);
+        let button = button.on_press(Message::SoundMenu(bar));
         Some(mouse_area(button).on_scroll(Message::ScrollVolume).into())
     }
 
@@ -139,7 +144,7 @@ impl SoundView {
         let level: Element<'_, Message> = match self.sound.chosen(kind) {
             Some(device) => {
                 let symbol = image(self.symbol(kind, device)).width(22).height(22);
-                let mute = button(container(symbol).center(Length::Fill))
+                let mute = widget::button(container(symbol).center(Length::Fill))
                     .padding(0)
                     .width(36)
                     .height(36)
@@ -190,7 +195,7 @@ fn microphone(muted: bool) -> String {
 }
 
 const LINE: &str = r##"fill="none" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round""##;
-const CROSS: &str = r##"<path d="M44 24 L60 40 M60 24 L44 40" stroke="#c42b1c" stroke-width="5" stroke-linecap="round"/>"##;
+pub const CROSS: &str = r##"<path d="M44 24 L60 40 M60 24 L44 40" stroke="#c42b1c" stroke-width="5" stroke-linecap="round"/>"##;
 
 fn symbol(Battery { percent, plugged }: Battery) -> String {
     let fill = match (plugged, percent) {

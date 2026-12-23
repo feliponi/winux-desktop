@@ -61,7 +61,8 @@ impl Shell {
     fn status_width(&self) -> f32 {
         let battery = if self.battery.is_some() { status::BATTERY } else { 0.0 };
         let sound = self.sound.as_ref().and_then(|view| view.sound.chosen(Kind::Output));
-        CLOCK + battery + if sound.is_some() { status::SOUND } else { 0.0 }
+        let buttons = u8::from(sound.is_some()) + u8::from(self.network.is_some());
+        CLOCK + battery + f32::from(buttons) * status::BUTTON
     }
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
@@ -100,8 +101,12 @@ impl Shell {
             .as_ref()
             .is_some_and(|popup| popup.bar == bar.id && matches!(popup.menu, Menu::Sound));
         let sound = self.sound.as_ref().and_then(|sound| sound.view(bar.id, sound_open));
+        let network = self.network.as_ref().map(|network| {
+            let open = self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
+            network.view(bar.id, open)
+        });
         let status = row![]
-            .push(sound)
+            .push(row![].push(network).push(sound))
             .push(self.battery.as_ref().map(BatteryView::view))
             .push(clock)
             .spacing(12)
@@ -151,8 +156,9 @@ impl Shell {
             }
             Menu::Sound => {
                 let height = self.sound.as_ref().map_or(0.0, SoundView::menu_height);
-                let left = (bar.width - self.status_width()).max(0.0);
-                (status::SOUND_MENU, height, left, status::SOUND)
+                let network = if self.network.is_some() { status::BUTTON } else { 0.0 };
+                let left = (bar.width - self.status_width() + network).max(0.0);
+                (status::SOUND_MENU, height, left, status::BUTTON)
             }
         };
         IcedNewPopupSettings::new(

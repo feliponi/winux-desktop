@@ -3,6 +3,7 @@
 mod app;
 mod icons;
 mod layout;
+mod network;
 mod recent;
 mod start;
 mod status;

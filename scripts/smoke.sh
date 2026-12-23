@@ -387,22 +387,22 @@ case_sound() {
 "3000 key volume-down
 3050 key volume-down
 3100 key volume-down
-3200 move 1097 776
+3200 move 1057 776
 3250 scroll 2
 3300 scroll -1
 3500 key microphone-mute
 3700 screenshot target/smoke/case_sound.ppm
 3800 key mute
 4100 screenshot target/smoke/case_sound_muted.ppm
-$(click 4200 '1097 776')
+$(click 4200 '1057 776')
 4900 screenshot target/smoke/case_sound_menu.ppm
-$(click 5000 '1000 601')
-$(click 5300 '1085 528')
+$(click 5000 '960 601')
+$(click 5300 '1045 528')
 5800 screenshot target/smoke/case_sound_menu2.ppm")" || return 1
     [ "$(sound <(sed '/ToggleMute/q;/percent: 83.*percent: 100, muted: true/q' "$1"))" = "speakers 83 0 1 headset 100 0 0 microphone 100 1 1 webcam 100 0 0" ] ||
         { echo "after keys and wheel: $(sound "$1")"; return 1; }
     [[ "$(sound "$1")" =~ ^"speakers 83 1 0 headset "(49|50|51)" 0 1 microphone 100 1 1 webcam 100 0 0"$ ]] || { echo "after the menu: $(sound "$1")"; return 1; }
-    [ "$(pixel target/smoke/case_sound_menu.ppm 1230 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
+    [ "$(pixel target/smoke/case_sound_menu.ppm 1190 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
 }
 
 # type <time> <letters>: a line for each key, 40 ms apart.
@@ -411,7 +411,7 @@ type() { local at=$1 i; for ((i = 0; i < ${#2}; i++)); do echo "$((at + i * 40))
 # Connecting to a network from the panel, first with a wrong password.
 case_network() {
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3700 screenshot target/smoke/case_network.ppm
 $(click 3800 '1000 409')
 $(type 4100 flat)
@@ -435,17 +435,17 @@ $(click 7600 '1230 321')
 # Connecting, disconnecting and turning Bluetooth off from its menu.
 case_bluetooth() {
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1021 776')
+"$(click 3000 '981 776')
 3700 screenshot target/smoke/case_bluetooth.ppm
-$(click 3800 '1000 618')
-$(click 4600 '1000 664')
-$(click 4900 '1000 710')
+$(click 3800 '960 618')
+$(click 4600 '960 664')
+$(click 4900 '960 710')
 5900 screenshot target/smoke/case_bluetooth_used.ppm
-$(click 6000 '1129 578')
+$(click 6000 '1089 578')
 6600 screenshot target/smoke/case_bluetooth_off.ppm
 6700 key esc
 7200 screenshot target/smoke/case_bluetooth_closed.ppm")" || return 1
-    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1129 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1129 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
+    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1089 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1089 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
     has "$1" 'name: "Headphones", link: Connecting' && has "$1" 'name: "Speaker", link: None, failed: true' || return 1
     local states
     states=$(grep -o 'system Bluetooth(Some.*' "$1" | tail -n2 | grep -oE '(enabled|link|failed): [A-Za-z]+' | cut -d' ' -f2 | paste -sd' ')
@@ -460,15 +460,15 @@ case_quick() {
 3800 key esc
 4200 screenshot target/smoke/case_quick_closed.ppm
 4300 state
-$(click 4400 '983 776')
+$(click 4400 '943 776')
 $(click 5000 '1000 502')
 $(click 5200 '1160 502')
 $(click 5400 '1000 566')
 $(click 5600 '1155 668')
 6200 screenshot target/smoke/case_quick_mouse.ppm
-$(click 6300 '983 776')
+$(click 6300 '943 776')
 6900 screenshot target/smoke/case_quick_again.ppm
-$(click 7000 '983 776')
+$(click 7000 '943 776')
 $(click 7700 '1080 502')
 8400 screenshot target/smoke/case_quick_network.ppm")" || return 1
     local change; for change in 'Network.*enabled: false' 'Bluetooth\(.*enabled: false' '"microphone".*muted: true' 'Brightness\(Some\(7[0-9]\)\)'; do
@@ -558,7 +558,7 @@ $(click 9400 '870 48')
 case_notification_above_panel() {
     local call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3700 screenshot target/smoke/case_notification_above_panel_before.ppm
 3800 run $call Mail 0 foot Hello Text '[]' '{}' 20000
 4800 screenshot target/smoke/case_notification_above_panel.ppm")" || return 1
@@ -572,7 +572,7 @@ case_notification_above_panel() {
 case_services_crash() {
     local fake="python3 tests/fake_system.py ${1%.log}.system"
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3600 run $fake crash
 4600 screenshot target/smoke/case_services_crash.ppm
 4650 state
@@ -615,7 +615,7 @@ case_battery() {
     local name colors=; for name in "" _charging _low _none; do
         colors+=" $(python3 -I -c 'import sys
 data = open(sys.argv[1], "rb").read(); start = data.index(b"\n") + 1
-row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126, 1146)]
+row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1086, 1106)]
 seen = {color for y in range(764, 790) for color in row(y)}
 print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
     done
@@ -1349,6 +1349,36 @@ $(click 9600 '844 138')
     [[ "$(cat "${1%.log}.colors")" =~ ^eef2f8\ [^e]..... ]] && [[ "$(cat "${1%.log}.colors")" =~ \ eef2f8$ ]] || { echo "taskbar: $(cat "${1%.log}.colors")"; return 1; }
     [ "$(pixel ${shot}_start.ppm 900 700)" != eef2f8 ] || { echo "Start is not transparent"; return 1; }
     grep -q 'transparency = false' "$dir/winux/config.toml" || { echo "not saved"; return 1; }
+}
+
+# The right button on the taskbar, on the clock and in the quick settings leads to the settings. The toolkit tells
+# where the pointer is only when it moves on a surface, not when it enters, so it moves twice.
+case_settings_menu() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"2950 move 190 776
+3000 move 200 776
+3030 press right
+3080 release right
+3800 screenshot target/smoke/case_settings_menu.ppm
+$(click 3900 '200 726')
+6500 state
+6600 key alt+shift+n
+7000 key alt+a
+7650 move 1090 660
+7700 move 1100 660
+7730 press right
+7780 release right
+8500 screenshot target/smoke/case_settings_menu_quick.ppm
+8600 key esc
+8850 move 1225 776
+8900 move 1235 776
+8930 press right
+8980 release right
+9700 screenshot target/smoke/case_settings_menu_clock.ppm")" || return 1
+    has "$1" "window mapped app_id=org.winux.Settings" || return 1
+    local place; for place in ":200" "_quick:1100" "_clock:1192"; do
+        [ "$(pixel target/smoke/case_settings_menu${place%:*}.ppm ${place#*:} 706)" = eef2f8 ] || { echo "no menu $place"; return 1; }
+    done
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

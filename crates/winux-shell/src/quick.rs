@@ -23,6 +23,8 @@ use crate::{
 
 const WIDTH: f32 = 340.0;
 const MARGIN: f32 = 12.0;
+/// How far the panel reaches into the screen from the right.
+pub const REACH: f32 = WIDTH + MARGIN;
 const PADDING: f32 = 14.0;
 const TILE: f32 = 56.0;
 const LEVEL: f32 = 44.0;

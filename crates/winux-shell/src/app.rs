@@ -1,6 +1,11 @@
 //! State of the interface and how it reacts to events.
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 use chrono::{DateTime, Local, Timelike};
 use iced::{
@@ -37,7 +42,7 @@ use crate::{
     layout::BAR,
     network::NetworkMenu,
     notifications::{Action as NotificationAction, Notifications},
-    quick::{QuickMenu, Symbols},
+    quick::{self, QuickMenu, Symbols},
     recent,
     start::{self, Start},
     status::{self, BatteryView},
@@ -145,6 +150,8 @@ pub enum Message {
     Item(Id, usize),
     /// Right click.
     ItemMenu(Id, usize),
+    /// Right click elsewhere, this far from the left.
+    BarMenu(Id, f32),
     Launch(String),
     Pin(String, bool),
     Activate(u64),
@@ -206,6 +213,7 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
+            iced::event::listen_with(right_click),
             if self.start.is_some()
                 || self.network_menu.is_some()
                 || self.quick_menu.is_some()
@@ -371,6 +379,17 @@ impl Shell {
             }
             Message::Item(bar, index) => return self.on_item(bar, index),
             Message::ItemMenu(bar, index) => return self.open_item_menu(bar, index, true),
+            Message::BarMenu(id, x) => {
+                // The panel is at the right end of its taskbar. The menu takes its place.
+                let panel = self.quick_menu.as_ref().filter(|menu| menu.id == id);
+                let bar = panel.map_or(id, |menu| menu.bar);
+                let Some(width) = self.bars.iter().find(|it| it.id == bar).map(|it| it.width)
+                else {
+                    return Task::none();
+                };
+                let x = if panel.is_some() { width - quick::REACH + x } else { x };
+                return self.open_popup(bar, Menu::Bar(x));
+            }
             Message::Launch(id) => {
                 if let Some(app) = self.app(&id) {
                     self.control.launch(app);
@@ -880,6 +899,24 @@ impl Shell {
 
 pub fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
+}
+
+/// A right click that no button wanted. Where the pointer is does not become a message: there would be one
+/// for each movement.
+fn right_click(event: iced::Event, status: iced::event::Status, id: Id) -> Option<Message> {
+    static LEFT: AtomicU32 = AtomicU32::new(0);
+    match event {
+        iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            LEFT.store(position.x.to_bits(), Ordering::Relaxed);
+            None
+        }
+        iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+            if status == iced::event::Status::Ignored =>
+        {
+            Some(Message::BarMenu(id, f32::from_bits(LEFT.load(Ordering::Relaxed))))
+        }
+        _ => None,
+    }
 }
 
 /// Keys and clicks that concern the Start menu or the network panel, whether or not a part of it

@@ -16,6 +16,7 @@ use winux_ui::{ROW, entry, style};
 use crate::{
     app::{Bar, Message, Shell},
     bluetooth::BluetoothView,
+    icons::SETTINGS,
     layout::{BAR, CLOCK, Slots},
     notifications,
     status::{self, BatteryView},
@@ -24,6 +25,7 @@ use crate::{
 
 const ICON: f32 = 28.0;
 const MENU_WIDTH: f32 = 260.0;
+const BAR_MENU_WIDTH: f32 = 160.0;
 const MENU_PADDING: f32 = 6.0;
 
 /// A menu above a button of the taskbar.
@@ -38,6 +40,8 @@ pub enum Menu {
     Item(ItemMenu),
     Sound,
     Bluetooth,
+    /// For the taskbar itself, opened at this place.
+    Bar(f32),
 }
 
 pub struct ItemMenu {
@@ -110,15 +114,15 @@ impl Shell {
             .notifications
             .has_unseen()
             .then(|| container(space().width(7).height(7)).style(style::dot));
-        let time = text(self.time.format("%H:%M").to_string()).size(12);
-        let clock = column![
-            row![].push(dot).push(time).spacing(8).align_y(Alignment::Center),
-            text(self.time.format("%d/%m/%Y").to_string()).size(12),
-        ]
-        .align_x(Alignment::End);
+        let part = |format| {
+            text(self.time.format(format).to_string()).size(12).wrapping(text::Wrapping::None)
+        };
+        let clock = row![].push(dot).push(part("%H:%M")).push(part("%d/%m/%Y"));
+        let clock = container(clock.spacing(8)).center_y(Length::Fill);
         let open = self.notifications.panel.as_ref().is_some_and(|panel| panel.bar == bar.id);
         let clock = button(clock)
-            .padding(Padding::from([4, 6]))
+            .padding(Padding::ZERO.horizontal(6.0))
+            .height(BAR - 8.0)
             .style(style::flat(open))
             .on_press(Message::Notification(notifications::Action::Panel(bar.id)));
         let popup = self.popup.as_ref().filter(|popup| popup.bar == bar.id);
@@ -184,6 +188,7 @@ impl Shell {
                     if menu.commands { commands(menu).len() } else { menu.item.windows.len() };
                 rows as f32 * ROW + 2.0 * MENU_PADDING
             }
+            Menu::Bar(_) => ROW + 2.0 * MENU_PADDING,
             Menu::Sound => self.sound.as_ref().map_or(0.0, status::sound_menu_height),
             Menu::Bluetooth => self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height),
         }
@@ -195,6 +200,11 @@ impl Shell {
             Menu::Item(menu) => {
                 let slots = self.slots(bar);
                 (MENU_WIDTH, slots.left(menu.index + 1), slots.width)
+            }
+            // At the pointer, but not beyond the screen.
+            Menu::Bar(x) => {
+                let half = BAR_MENU_WIDTH / 2.0;
+                (BAR_MENU_WIDTH, x.min(bar.width - half - 8.0).max(half + 8.0), 1.0)
             }
             Menu::Sound => (status::MENU, self.status_left(bar, 3), status::BUTTON),
             Menu::Bluetooth => (status::MENU, self.status_left(bar, 1), status::BUTTON),
@@ -213,6 +223,15 @@ impl Shell {
     pub fn view_popup<'a>(&'a self, popup: &'a Popup) -> Element<'a, Message> {
         let popup = match &popup.menu {
             Menu::Item(menu) => menu,
+            Menu::Bar(_) => {
+                let settings = entry("Settings".into(), Message::Launch(SETTINGS.into()), false);
+                return container(settings)
+                    .padding(MENU_PADDING)
+                    .style(style::menu)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into();
+            }
             Menu::Sound => {
                 return self.sound.as_ref().map_or_else(|| space().into(), status::sound_menu);
             }

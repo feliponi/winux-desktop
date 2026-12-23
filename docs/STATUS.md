@@ -1,8 +1,8 @@
 # Where the work stands
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
-are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**, on
-branch `window-frames`, steps 1 and 2 of 6 done. The plan followed for Phase 3 is
+are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**,
+steps 1 and 2 of 6 done and merged, like the weather and the transparency. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -59,7 +59,7 @@ After them, in this order. This is a proposal:
 
 Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23. Its
 first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
-[its results](winux-ai-results.md). A first small part exists, on branch `weather`, without any model:
+[its results](winux-ai-results.md). A first small part exists, without any model:
 the [weather forecast](#weather-forecast).
 
 A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.
@@ -86,6 +86,11 @@ for the weekend" or "previsão do tempo em Lisboa" in Start and press Enter.
 
 Known gaps: only degrees Celsius; two times in one request ("today and tomorrow") are not understood; of several
 places with the same name the largest is taken unless the country or region is added, as in "Lisbon, Portugal".
+
+## Menu of the taskbar
+
+A right click on a free place of the taskbar, on the clock or symbols beside it, or in the quick settings offers
+*Settings*. On a program's button it still shows the commands for that program. The clock is on one line.
 
 ## Transparency
 

@@ -33,14 +33,25 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3, or one
-of the [own applications](phase-0-architecture.md).
+Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
+step 2.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
-## Design for the remaining steps
+## Phase 3, part A
 
-None left in Phase 2.
+The [plan](superpowers/plans/2026-12-23-phase-3-system.md) was approved on 2026-12-23. Part B follows
+Phase 1b and needs a plan of its own.
+
+| Step | State |
+|---|---|
+| 1. `winux-system`: follows D-Bus services that may be missing, crash or start late | Done |
+| 2. Battery and brightness | Next; needs `python3-dbusmock` for its tests |
+| 3. Sound | Needs `libpulse-dev` and `pulseaudio-utils` |
+| 4. Network, 5. Bluetooth, 6. Quick settings, 7. Notifications, 8. `winux-settings`, 9. Closing | Not started |
+
+The controls are real, even in a nested session. Tests must use a bus of their own: set
+`DBUS_SYSTEM_BUS_ADDRESS`, or they change the settings of the computer.
 
 ## Decisions made on the way
 

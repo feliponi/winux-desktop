@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Winux Desktop: a Windows-inspired desktop environment for Linux, in Rust</title>
+<meta name="description" content="Winux is an independent, open-source, Windows-inspired desktop environment for Linux, built from the ground up with Rust. In early development.">
+<meta name="theme-color" content="#0f1216">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://feliponi.github.io/winux-desktop/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Winux Desktop">
+<meta property="og:description" content="A familiar desktop. A different Linux experience. Open source, built with Rust, in early development.">
+<meta property="og:url" content="https://feliponi.github.io/winux-desktop/">
+<meta property="og:image" content="https://feliponi.github.io/winux-desktop/assets/images/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Winux desktop with its Start menu open">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="assets/icons/winux.svg">
+<link rel="stylesheet" href="assets/css/styles.css">
+<script src="assets/js/main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <div class="wrap nav-row">
+    <a class="brand" href="#top" aria-label="Winux Desktop, back to top">
+      <img src="assets/icons/winux.svg" alt="" width="28" height="28"><span>Winux</span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" hidden>Menu</button>
+    <nav id="nav-links" aria-label="Main">
+      <a href="#about">About</a>
+      <a href="#features">Features</a>
+      <a href="#technology">Technology</a>
+      <a href="#roadmap">Roadmap</a>
+      <a class="nav-github" href="https://github.com/feliponi/winux-desktop">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-copy">
+    <h1 id="hero-title">A familiar desktop. <span>A different Linux experience.</span></h1>
+    <div class="hero-side">
+      <p class="lede">Winux is an independent, Windows-inspired desktop environment for Linux, built from the ground up with Rust.</p>
+      <div>
+        <div class="actions">
+          <a class="button primary" href="#about">Explore Winux</a>
+          <a class="button" href="https://github.com/feliponi/winux-desktop">View on GitHub</a>
+        </div>
+        <p class="facts">Open Source · Built with Rust · Early Development</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three captures of one session, switched with CSS only. To replace them, keep the windows in the
+       same place in all three; see README.md. -->
+  <fieldset class="stage">
+    <legend class="visually-hidden">Choose a view of the desktop</legend>
+    <input class="view" type="radio" name="view" id="view-start" checked>
+    <input class="view" type="radio" name="view" id="view-desktop">
+    <input class="view" type="radio" name="view" id="view-switcher">
+    <div class="screen">
+      <div class="screen-inner">
+        <img class="shot-start" src="assets/images/start-1280.webp" srcset="assets/images/start-1280.webp 1280w, assets/images/start-2400.webp 2400w" sizes="(max-width: 700px) 150vw, (max-width: 1320px) 94vw, 1240px" width="2400" height="1500" fetchpriority="high" alt="The Winux Start menu open above a centered taskbar, with a search field, pinned apps and a list of all apps. Three windows are open behind it.">
+        <img class="shot-desktop" src="assets/images/desktop-1280.webp" srcset="assets/images/desktop-1280.webp 1280w, assets/images/desktop-2400.webp 2400w" sizes="(max-width: 700px) 150vw, (max-width: 1320px) 94vw, 1240px" width="2400" height="1500" alt="The Winux desktop with a code editor and two terminals open over a blue wallpaper of layered waves. The taskbar shows which apps are running.">
+        <img class="shot-switcher" src="assets/images/switcher-1280.webp" srcset="assets/images/switcher-1280.webp 1280w, assets/images/switcher-2400.webp 2400w" sizes="(max-width: 700px) 150vw, (max-width: 1320px) 94vw, 1240px" width="2400" height="1500" alt="The Winux window switcher in the middle of the screen, showing the icons and titles of three open windows with one selected.">
+        <label class="start-spot opens" for="view-start"></label>
+        <label class="start-spot closes" for="view-desktop"></label>
+      </div>
+    </div>
+    <div class="views">
+      <label for="view-start">Start menu</label>
+      <label for="view-desktop">Open windows</label>
+      <label for="view-switcher">Switcher</label>
+    </div>
+    <p class="caption">Real captures of the current build. The Start button in the picture works too.</p>
+  </fieldset>
+</section>
+
+<section class="about wrap" id="about" aria-labelledby="about-title">
+  <h2 id="about-title">Its own desktop, from the compositor up</h2>
+  <div class="about-text">
+    <p>Most ways to make Linux feel familiar put a theme on an existing desktop. Winux takes the longer road. It has its own window management, its own taskbar and its own Start menu, written together so they behave as one thing.</p>
+    <p>It is not a Linux distribution, a copy of Windows, or a set of settings for KDE or GNOME. It is a separate desktop environment, meant to live beside the ones you already have.</p>
+    <p>It is also young. Winux runs today as a window inside your current Linux desktop, which makes it safe to try and practical to develop. It can’t replace your desktop yet, and this page says plainly what works and what doesn’t.</p>
+  </div>
+</section>
+
+<section class="features" id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <h2 id="features-title">Things are where you expect them</h2>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Start, type, Enter</h3>
+        <p>Winux finds the applications already installed on your system and puts them in a Start menu with pinned and recent apps at the top. Open it and start typing; the search field is ready.</p>
+        <ul class="marks">
+          <li>Searches names, keywords and kinds of program, so “te” also finds your terminals</li>
+          <li>Ignores accents and capital letters</li>
+          <li>Works with the arrow keys from start to finish</li>
+        </ul>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/start-search-800.webp" srcset="assets/images/start-search-800.webp 800w, assets/images/start-search-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="The Start menu with “te” typed into the search field. It lists TeXInfo, Byobu Terminal, Alacritty, Foot and Vim.">
+    </article>
+
+    <article class="feature flip">
+      <div class="feature-text">
+        <h3>Windows under control</h3>
+        <p>Move, resize, maximize, minimize and go fullscreen, with the mouse or the keyboard. The switcher lists windows by last use, and you can still change windows if the shell behind it crashes.</p>
+        <dl class="keys">
+          <div><dt><kbd>Alt</kbd> <kbd>S</kbd></dt><dd>Open Start</dd></div>
+          <div><dt><kbd>Alt</kbd> <kbd>Q</kbd></dt><dd>Switch windows</dd></div>
+          <div><dt><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>M</kbd></dt><dd>Maximize or restore</dd></div>
+          <div><dt><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>N</kbd></dt><dd>Minimize</dd></div>
+          <div><dt><kbd>Alt</kbd> + drag</dt><dd>Move a window from anywhere</dd></div>
+        </dl>
+        <p class="aside">These shortcuts use Alt because the desktop around Winux keeps the Super key for itself.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/switcher-detail-800.webp" srcset="assets/images/switcher-detail-800.webp 800w, assets/images/switcher-detail-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="Close-up of the window switcher with a terminal, a settings file and a code editor; the code editor is selected.">
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>A taskbar that does its job</h3>
+        <p>Pin what you use, see what is running, and right-click to close windows or unpin an app. Sound and battery sit beside the clock.</p>
+        <ul class="marks">
+          <li>Click an app to bring it forward, click again to minimize</li>
+          <li>Centered or aligned to the left</li>
+          <li>Volume, mute and the choice of device in one small menu</li>
+        </ul>
+        <p class="aside"><strong>In development.</strong> Sound and battery are built and tested against simulated devices, as in this picture. Checks on a real laptop come next.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/sound-detail-800.webp" srcset="assets/images/sound-detail-800.webp 800w, assets/images/sound-detail-1200.webp 1200w" sizes="(max-width: 860px) 92vw, 680px" width="1200" height="900" alt="The sound menu above the taskbar, with volume sliders for output and microphone and a list of devices for each. The taskbar shows a loudspeaker, a battery at 80% and the clock.">
+    </article>
+
+    <article class="feature flip">
+      <div class="feature-text">
+        <h3>Older apps come along</h3>
+        <p>Winux speaks Wayland, the modern display protocol for Linux. Programs written for the older X11 system run through XWayland, and get the same window handling and taskbar buttons as everything else.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/x11-app-960.webp" srcset="assets/images/x11-app-960.webp 960w, assets/images/x11-app-1600.webp 1600w" sizes="(max-width: 860px) 92vw, 680px" width="1600" height="1000" alt="Python’s IDLE editor, an X11 program, open beside a Wayland terminal on the Winux desktop.">
+    </article>
+
+    <article class="feature wide">
+      <div class="feature-text">
+        <h3>Made for more than one screen</h3>
+        <p>Each screen gets its own taskbar, and new windows open where your pointer is. If a screen disappears, its windows move to one that is still there. So far this has been tested with simulated screens like these two; real monitors are still to come.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/two-screens-1280.webp" srcset="assets/images/two-screens-1280.webp 1280w, assets/images/two-screens-2560.webp 2560w" sizes="(max-width: 1320px) 94vw, 1240px" width="2560" height="800" alt="Two simulated screens side by side, each with its own taskbar: a terminal on the left one and a code editor on the right one.">
+    </article>
+  </div>
+</section>
+
+<section class="technology wrap" id="technology" aria-labelledby="technology-title">
+  <div class="split-head">
+    <h2 id="technology-title">Two programs, kept apart on purpose</h2>
+    <p>The compositor looks after your windows. The shell draws the taskbar, the Start menu and the wallpaper. They run as separate processes, so if the shell crashes, your applications stay open.</p>
+  </div>
+
+  <figure class="stack">
+    <div class="layer clients">
+      <div class="block"><b>Wayland apps</b><span>Connect directly</span></div>
+      <div class="block"><b>X11 apps</b><span>Connect through XWayland</span></div>
+      <div class="block ours"><b>winux-shell</b><span>Iced and wgpu</span></div>
+    </div>
+    <div class="layer clients links-row">
+      <p class="link">Wayland</p>
+      <p class="link">X11, with windows managed by Winux</p>
+      <p class="link">Wayland and a small socket of its own</p>
+    </div>
+    <div class="layer"><div class="block ours core"><b>winux-compositor</b><span>Rust and Smithay</span></div></div>
+    <p class="link">Drawn into one ordinary window</p>
+    <div class="layer"><div class="block host"><b>Your current Wayland desktop</b><span>Winux runs inside it for now. Running directly on the hardware is planned.</span></div></div>
+    <figcaption class="visually-hidden">Applications and the Winux shell are clients of the Winux compositor, which itself runs as a window on the current desktop.</figcaption>
+  </figure>
+
+  <dl class="parts">
+    <div><dt>Rust</dt><dd>The language of the whole project. The rules for placing and stacking windows live in a crate of their own, tested without a display.</dd></div>
+    <div><dt>Wayland</dt><dd>The protocol between applications, compositor and shell. The taskbar controls windows through it too.</dd></div>
+    <div><dt>Smithay</dt><dd>The library under the compositor. It handles the Wayland groundwork, and Winux decides how windows behave.</dd></div>
+    <div><dt>Iced</dt><dd>The interface toolkit behind the taskbar, Start menu, switcher and sound menu.</dd></div>
+    <div><dt>wgpu</dt><dd>Lets the shell draw with the GPU. On the project’s test laptop, moving a full menu took 8 ms per frame instead of 33 ms on the CPU.</dd></div>
+    <div><dt>XWayland</dt><dd>Runs X11 programs. Winux manages their windows itself, alongside the Wayland ones.</dd></div>
+  </dl>
+</section>
+
+<!-- PROJECT STATUS
+     Source: docs/STATUS.md and the roadmap in the main README. To update, move an <li> from one list
+     to another, then change the date below. -->
+<section class="status" id="roadmap" aria-labelledby="roadmap-title">
+  <div class="wrap">
+    <div class="split-head">
+      <h2 id="roadmap-title">Where the project stands</h2>
+      <p>Winux is a proof of concept that is growing into a desktop. This summary follows the <a href="https://github.com/feliponi/winux-desktop/blob/main/docs/STATUS.md">development status</a> as of <time datetime="2026-12-23">December 23, 2026</time>.</p>
+    </div>
+    <div class="lanes">
+      <section class="lane now" aria-labelledby="lane-now">
+        <h3 id="lane-now">Working today</h3>
+        <ul>
+          <li><b>Window management</b> Move, resize, maximize, minimize, fullscreen</li>
+          <li><b>Taskbar</b> Pinned and running apps, with menus</li>
+          <li><b>Start menu</b> Search, pinned and recent apps</li>
+          <li><b>Window switcher</b> Ordered by last use</li>
+          <li><b>Application discovery</b> Finds and launches installed apps</li>
+          <li><b>X11 programs</b> Through XWayland</li>
+          <li><b>Several screens</b> Tested with simulated screens only</li>
+        </ul>
+      </section>
+      <section class="lane next" aria-labelledby="lane-next">
+        <h3 id="lane-next">In development</h3>
+        <ul>
+          <li><b>Sound, battery and brightness</b> Built; checks on a real laptop still open</li>
+          <li><b>Network controls</b> The next step</li>
+          <li><b>Everyday applications</b> Browsers, office and graphics apps still to be tested in full</li>
+          <li><b>Performance</b> Measurements on real hardware</li>
+        </ul>
+      </section>
+      <section class="lane later" aria-labelledby="lane-later">
+        <h3 id="lane-later">Planned</h3>
+        <ul>
+          <li><b>Bluetooth, quick settings, notifications</b></li>
+          <li><b>Settings app</b></li>
+          <li><b>A session of its own</b> Running without another desktop around it</li>
+          <li><b>Snap layouts, workspaces and themes</b></li>
+          <li><b>Lock screen and screen sharing</b></li>
+          <li><b>Terminal and file manager</b> Native to Winux</li>
+          <li><b>Packages</b> For .deb and .rpm systems</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section class="start wrap" id="get-started" aria-labelledby="start-title">
+  <div class="start-intro">
+    <h2 id="start-title">Run it in a window</h2>
+    <p>If you are comfortable building software from source, you can try Winux without touching your current setup. It opens as a window on your Wayland desktop, and closing that window ends it.</p>
+    <p>There are no packages yet, and Winux can’t be chosen from a login screen. Building is tested on Ubuntu 26.04.</p>
+    <p class="aside"><strong>Good to know:</strong> the sound and brightness controls act on your real computer, even inside the window.</p>
+    <ul class="links">
+      <li><a href="https://github.com/feliponi/winux-desktop">Repository</a></li>
+      <li><a href="https://github.com/feliponi/winux-desktop/tree/main/crates">Source code</a></li>
+      <li><a href="https://github.com/feliponi/winux-desktop/blob/main/docs/STATUS.md">Development status and setup</a></li>
+      <li><a href="https://github.com/feliponi/winux-desktop/blob/main/docs/phase-0-architecture.md">Architecture</a></li>
+    </ul>
+  </div>
+  <ol class="steps">
+    <li>
+      <h3>Install the requirements</h3>
+      <p>You also need Rust from <a href="https://rustup.rs">rustup</a>, which picks the right version by itself.</p>
+      <pre tabindex="0"><code>sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
+  libegl-dev libgles-dev libpulse-dev mold xwayland foot</code></pre>
+    </li>
+    <li>
+      <h3>Get the source and build</h3>
+      <pre tabindex="0"><code>git clone https://github.com/feliponi/winux-desktop.git
+cd winux-desktop
+cargo build --release</code></pre>
+    </li>
+    <li>
+      <h3>Open Winux</h3>
+      <p>This starts the compositor with the shell and a terminal. Press <kbd>Alt</kbd> <kbd>S</kbd> for the Start menu.</p>
+      <pre tabindex="0"><code>target/release/winux-compositor \
+  --command "target/release/winux-shell &amp; foot"</code></pre>
+    </li>
+  </ol>
+</section>
+
+<section class="community" id="community" aria-labelledby="community-title">
+  <div class="wrap">
+    <h2 id="community-title">Help shape the future of Winux</h2>
+    <p>The project is young enough for feedback to shape how things work. Try it on your machine, tell us what broke, suggest what is missing, or pick up some code.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/feliponi/winux-desktop/issues">Report a bug or share an idea</a>
+      <a class="button" href="https://github.com/feliponi/winux-desktop">Contribute on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-row">
+    <div>
+      <a class="brand" href="#top" aria-label="Winux Desktop, back to top"><img src="assets/icons/winux.svg" alt="" width="28" height="28"><span>Winux</span></a>
+      <p>© 2026 Winux Desktop contributors. Free software under the <a href="https://github.com/feliponi/winux-desktop/blob/main/LICENSE">GPL-3.0-or-later</a> license.</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/feliponi/winux-desktop">GitHub</a></li>
+      <li><a href="https://github.com/feliponi/winux-desktop/tree/main/docs">Documentation</a></li>
+      <li><a href="https://github.com/feliponi/winux-desktop/issues">Issues</a></li>
+    </ul>
+    <p class="legal">Winux is an independent open-source project inspired by the Windows 11 user experience. It is not affiliated with or endorsed by Microsoft. Windows is a trademark of the Microsoft group of companies.</p>
+  </div>
+</footer>
+</body>
+</html>

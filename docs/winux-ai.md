@@ -225,7 +225,8 @@ build below or with any memory goal.
 
 | Candidate | For | State |
 |---|---|---|
-| Qwen3.5 2B (Q4_0) | Text, perhaps vision | *Measured* for text: 27 of 40 right, about 1.5 GB |
+| Qwen3.5 2B (Q4_0) | Text, perhaps vision | *Measured* for text: 27 of 40 right, and 5 of 6 of the user's own; 1.5 GB |
+| Qwen3.5 4B (Q4_0) | Text, perhaps vision | *Measured* for text: 39 of 40 right, but 3 of 6 of the user's own; 3 GB, slow |
 | Qwen3.5 0.8B (Q4_0) | Text | *Measured*: too weak to choose actions, 15 of 40 right. See [the results](winux-ai-results.md) |
 | Qwen3-VL 2B | Desktop and GUI perception | To be evaluated |
 | UI-TARS 2B | Made for operating GUIs | To be evaluated |

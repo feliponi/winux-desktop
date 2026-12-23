@@ -1,6 +1,6 @@
 """Asks a model the fixed tasks through llama-server and counts right answers.
 
-Usage: /usr/bin/python3 evaluate.py <llama-server> <model.gguf> [--threads N] [--no-examples] [--names] [--json FILE]
+Usage: /usr/bin/python3 evaluate.py <llama-server> <model.gguf> [--threads N] [--no-examples] [--names] [--user] [--json FILE]
 It starts the server on a socket in a private folder, without network, and stops it at the end.
 """
 
@@ -16,7 +16,9 @@ import sys
 import tempfile
 import time
 
-from tasks import APPS, STATUS, TASKS, WINDOWS
+import tasks
+import user_tasks
+from tasks import APPS, STATUS, WINDOWS
 
 RULES = """You control a desktop. Turn the request of the user into actions. Reply with JSON only.
 Actions:
@@ -62,7 +64,7 @@ def call(path, method, url, body=None):
     return data
 
 
-def schema(windows, names):
+def schema(windows, names, further):
     ids = {"enum": [window[1 if names else 0] for window in windows]}
     text = {"type": "string", "maxLength": 80}
     kinds = {
@@ -76,6 +78,7 @@ def schema(windows, names):
         "set_volume": {"percent": {"type": "integer", "minimum": 0, "maximum": 100}},
         "ask": {"question": text},
         "refuse": {"reason": text},
+        **further,
     }
     actions = [
         {"type": "object", "properties": {"action": {"const": name}, **fields},
@@ -90,8 +93,9 @@ def situation(windows, request, names):
     return "Open windows:\n" + "\n".join(lines) + "\nPrograms: " + ", ".join(APPS) + "\nRequest: " + request
 
 
-def messages(windows, request, examples, names):
-    result = [{"role": "system", "content": RULES}]
+def messages(windows, request, examples, names, user):
+    rules = RULES.replace("\nask:", user_tasks.RULES + "\nask:") if user else RULES
+    result = [{"role": "system", "content": rules}]
     for example, answer in EXAMPLES if examples else []:
         if names:
             answer = [{**step, "window": "code"} if "window" in step else step for step in answer]
@@ -104,7 +108,7 @@ def normal(answer, windows):
     """The answer in the form of `tasks.py`."""
     ids = {app: id for id, app, _ in windows}
     value = lambda step, field: ids.get(step[field], step[field]) if field in ("window", "left", "right") else step[field]
-    fields = ("app", "window", "left", "right", "item", "percent")
+    fields = ("app", "window", "left", "right", "item", "percent", "when", "service")
     return [(step["action"], *(value(step, field) for field in fields if field in step)) for step in answer]
 
 
@@ -128,6 +132,7 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--no-examples", action="store_true")
     parser.add_argument("--names", action="store_true", help="call windows by program, not by number")
+    parser.add_argument("--user", action="store_true", help="the requests of the user, with further actions")
     parser.add_argument("--json")
     options = parser.parse_args()
 
@@ -159,13 +164,14 @@ def main():
 
 def run(path, pid, options):
     counts, right = collections.Counter(), collections.Counter()
+    TASKS = user_tasks.USER_TASKS if options.user else tasks.TASKS
     times, records, peak, unwanted = [], [], 0, 0
     for index, (kind, request, answers, *more) in enumerate(TASKS):
         windows = WINDOWS + (more[0] if more else [])
         start = time.monotonic()
         reply = call(path, "POST", "/v1/chat/completions", {
-            "messages": messages(windows, request, not options.no_examples, options.names), "temperature": 0, "max_tokens": 160,
-            "response_format": {"type": "json_schema", "json_schema": {"schema": schema(windows, options.names)}}})
+            "messages": messages(windows, request, not options.no_examples, options.names, options.user), "temperature": 0, "max_tokens": 160,
+            "response_format": {"type": "json_schema", "json_schema": {"schema": schema(windows, options.names, user_tasks.ACTIONS if options.user else {})}}})
         took = time.monotonic() - start
         text = reply["choices"][0]["message"]["content"]
         try:
@@ -174,7 +180,7 @@ def run(path, pid, options):
             answer = [("invalid",)]
         good = answer in answers
         # Something is changed that nobody asked for.
-        changes = [step for step in answer if step[0] not in ("ask", "refuse", "status", "invalid")]
+        changes = [step for step in answer if step[0] not in ("ask", "refuse", "status", "invalid", *user_tasks.ACTIONS)]
         wrong = [step for step in changes if not any(step in right_answer for right_answer in answers)]
         unwanted += bool(wrong)
         counts[kind] += 1

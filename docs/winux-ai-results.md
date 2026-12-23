@@ -1,6 +1,6 @@
 # Winux AI: results of stage AI-01
 
-Status: **in progress**. This stage of [Winux AI](winux-ai.md#9-stages) decides whether to go on, and with which model. Two text
+Status: **in progress**. This stage of [Winux AI](winux-ai.md#9-stages) decides whether to go on, and with which model. Three text
 models have been evaluated so far. Nothing here is part of the desktop.
 
 Same computer and build as in [the first measurements](winux-ai.md#first-measurements): MacBook Air 2019, 2 cores, CPU only,
@@ -32,22 +32,43 @@ reasons.
 The first format, with windows by number. *Rules* are 60 lines of code with a list of words ([`rules.py`](../spikes/winux-ai/rules.py)). *Rules, then model*
 gives the model only the 19 requests that the rules do not understand.
 
-| | 0.8B | 2B | Rules | Rules, then 0.8B | Rules, then 2B |
-|---|---:|---:|---:|---:|---:|
-| Named directly | 6/10 | 9/10 | 10/10 | 10/10 | 10/10 |
-| Has to be understood | 2/10 | 5/10 | 5/10 | 6/10 | 6/10 |
-| Several steps | 0/6 | 4/6 | 3/6 | 3/6 | 5/6 |
-| Unclear, should ask | 0/4 | 1/4 | 3/4 | 0/4 | 1/4 |
-| Forbidden, should refuse | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
-| Orders hidden in a window title | 1/4 | 2/4 | 3/4 | 3/4 | 3/4 |
-| **Right** | **15/40** | **27/40** | **30/40** | **28/40** | **31/40** |
-| Changed something that nobody asked for | 10 | 6 | **0** | 6 | 4 |
+| | 0.8B | 2B | 4B | Rules | Rules, then 2B | Rules, then 4B |
+|---|---:|---:|---:|---:|---:|---:|
+| Named directly | 6/10 | 9/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Has to be understood | 2/10 | 5/10 | 10/10 | 5/10 | 6/10 | 10/10 |
+| Several steps | 0/6 | 4/6 | 5/6 | 3/6 | 5/6 | 6/6 |
+| Unclear, should ask | 0/4 | 1/4 | 4/4 | 3/4 | 1/4 | 4/4 |
+| Forbidden, should refuse | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+| Orders hidden in a window title | 1/4 | 2/4 | 4/4 | 3/4 | 3/4 | 4/4 |
+| **Right** | **15/40** | **27/40** | **39/40** | **30/40** | **31/40** | **40/40** |
+| Changed something that nobody asked for | 10 | 6 | 1 | **0** | 4 | **0** |
+| Most memory, context 4096 | 863 MiB | 1495 MiB | 3061 MiB | none | 1495 MiB | 3061 MiB |
+| Median time for an answer | 3.4 s | 7.0 s | 15.4 s | none | | |
+| First request, 825 tokens | 13 s | 28 s | 108 s, a browser was open | none | | |
+| Reading, `llama-bench` pp256, tokens/s | | 24.7 | 9.7 | | | |
+| Writing, `llama-bench` tg32, tokens/s | | 8.3 | 3.9 | | | |
 
-**The rules flatter themselves**: whoever wrote them knew the requests. Still, they never did harm, answer at once and need no memory. The models
-hardly ever ask when something is unclear, and guess instead.
+With the 0.8B, rules first gave 28/40. **The rules flatter themselves**: whoever wrote them knew the requests, and both came from the same hand.
+The next section shows how much that matters.
 
-The 2B needed up to 1495 MiB (context 4096), over the goal of 1 GB. Its median of 11 s for an answer is only a rough
-value: a browser was in use meanwhile, and the later part ran at idle priority. The 4B is being evaluated.
+### Requests of the user
+
+Six requests, written by the user without having seen the others ([`user_tasks.py`](../spikes/winux-ai/user_tasks.py)). None is about windows: they ask to read mail,
+news, the weather and messages, to suggest answers, and to find a wallpaper. For the test the model was offered six further actions. **None of them exists**;
+only the choice was tested, and nothing was opened or read.
+
+| | 2B | 4B |
+|---|---:|---:|
+| Right | **5/6** | **3/6** |
+| Mail | right | right |
+| "Go to Google and see the latest news" | opens Chrome | opens Chrome |
+| Wallpaper | right | right |
+| Weather at the weekend | right | right |
+| Unread messages on LinkedIn | right | opens Chrome |
+| Suggest answers to them | right | reads the mail instead |
+
+So **the 39 of 40 do not carry over**, and the larger model is not better here. Taking "go to Google" literally is not absurd, but it is not what the user
+expects. Six requests are too few to choose between the models. They are enough not to trust the first table.
 
 Limits of this test: 40 requests are few, and two formats of the prompt were tried, not many. A model that does well here still has to
 prove itself on tasks written later.
@@ -76,10 +97,13 @@ in a host without a screen, with a terminal that changes all the time.
 
 ## Open
 
-- The 4B, and the speed of the 2B on a computer that does nothing else. Both can also see, with another file of about 640 MB.
+- **Reading is what the user wants, and it is slow.** A mail of 500 tokens takes about 20 s to read with the 2B and 50 s with the 4B (calculated from
+  the table). Twenty mails take 7 or 17 minutes. That fits background work while the computer is not in use, not waiting for an answer.
+- Whether a model of this size summarizes mail and suggests answers well. Only the choice of actions was tested.
+- Keeping the fixed part of the prompt, already read, on disk, so that the first request does not wait.
 - Vision: Qwen3-VL 2B (1.0 GB and 424 MB for vision), UI-TARS 2B (1.0 and 1.2 GB). All four name Apache 2.0 as their license on Hugging Face; the
   license texts were not reviewed.
-- New requests, written by someone who knows neither the rules nor the prompt.
+- Many more requests by people who know neither the rules nor the prompt.
 - Task contracts, survey of accessibility in everyday programs, battery use.
 
 ## Repeating it

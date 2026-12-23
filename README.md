@@ -81,9 +81,7 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
 - [ ] Lock screen and screen sharing
-- [ ] Native terminal application
-- [ ] Native file manager, with fast copying that never blocks
-- [ ] [Winux AI](docs/winux-ai.md): ask in your own words and work with a local agent on the desktop, without a cloud service (planned)
+- [ ] [Winux AI](docs/winux-ai.md): interact with the desktop in natural language through native, local-first AI agents (planned)
 
 ## Contributing
 

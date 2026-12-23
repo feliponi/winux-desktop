@@ -37,7 +37,8 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 
 ## What comes next
 
-The [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in Portuguese) comes first:
+Agreed on 2026-12-23: step 2 of the [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in
+Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the other steps:
 
 | Step | State |
 |---|---|
@@ -48,7 +49,7 @@ The [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in 
 | 5. Firefox and Chrome | Open |
 | 6. Closing: measurements, review | Open |
 
-After it, in this order. This is a proposal:
+After them, in this order. This is a proposal:
 
 1. What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
 2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
@@ -57,9 +58,7 @@ After it, in this order. This is a proposal:
 4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 
 Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23: planned, nothing implemented. Its
-next milestone is AI-02, measuring whether a small local model is good and fast enough. It delays none of the above.
-
-Later, each with a plan of its own: a terminal, and a light file explorer that stays quick while it copies.
+first stage, AI-01, finds out whether small local models are good and fast enough. It delays none of the above.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 

@@ -82,8 +82,8 @@ winux-session            starts and supervises the processes below
  '- winux-settings       Iced: ordinary application, runs only while open
 ```
 
-A fourth process, `winux-ai`, is planned for [Winux AI](winux-ai.md#2-architecture-proposed). Inference never
-runs in the compositor or the shell.
+A fourth process, `winux-ai`, is planned for [Winux AI](winux-ai.md#2-architecture-planned). Neither
+inference nor orchestration of agents runs in the compositor or the shell.
 
 - **One shell process, not one per component.** Each Iced process carries its own renderer, fonts and
   icon cache. Components remain separate crates.
@@ -170,17 +170,11 @@ returning to GNOME.
 
 **Phase 4: Windows 11 experience.** Snap layouts, workspaces, system tray, calendar, themes, desktop icons.
 
-**Own applications.** Requested on 2026-12-23; each needs a plan of its own, and its place among the
-phases is still open.
-- *Terminal*, similar to Windows Terminal: tabs, split panes, profiles, color schemes.
-- *File manager*, similar to Windows Explorer but lighter and faster. Copying must never block a window:
-  it runs in the background, can be paused, copies inside the kernel where possible, and sets a file that
-  fails aside instead of stopping to ask. Folders appear while they are still being read.
-
-**Winux AI: native computer use.** Requested on 2026-12-23. The user asks in their own words, and a local agent works
-with them on the desktop, visibly and within permissions. It is an epic beside the phases, with milestones
-AI-01 to AI-10 in [its own document](winux-ai.md#8-milestones), and moves none of the phases. AI-01 and AI-02
-(definition and measurements) fit between other work; building starts after Phase 1b.
+**Winux AI: native computer use.** Requested on 2026-12-23. A native part of Winux, not a separate program:
+the user asks in their own words, and local agents under one orchestrator work with them on the desktop, visibly and
+within permissions. It is an epic beside the phases, with stages AI-01 to AI-10 in
+[its own document](winux-ai.md#9-stages), and moves none of the phases. AI-01 (architecture and feasibility) fits
+between other work; building starts after Phase 1b.
 
 **Phase 5: distribution.** Session file, `.deb` and `.rpm` packages, tests of install, upgrade and
 removal in VMs alongside other desktops.

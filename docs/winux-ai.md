@@ -52,19 +52,48 @@ The *Companion* is how the user meets it, in two ways with the same permissions:
 | | Starts | Examples |
 |---|---|---|
 | **Interactive computer use** | The user asks | "Find the document I was editing yesterday", "What does this dialog mean?", "Open my development programs side by side" |
-| **Proactive assistance** | An event, by fixed rules | A program crashed three times. It offers help, and never starts to observe or control anything by itself |
+| **Proactive assistance** | An event, by fixed rules | A program crashed three times. It offers help once the user pauses, see [when it may be active](#when-it-may-be-active) |
 
 ### Principles
 
-1. **Input from the user always wins.** Stopping works at once, without the model having a say.
-2. Planning and permission are separate. The model proposes, ordinary code decides, and no agent can grant itself anything.
-3. No unrestricted shell. Actions are a short list of typed operations.
-4. Structured information before pictures, events before polling, ordinary code before a model.
-5. The least data that a task needs. No recording of keys, passwords, clipboard, microphone or screen.
-6. A modest CPU without a graphics card is enough for the baseline.
-7. **Without AI the desktop is complete.** If it is off, has no model, fails to load one or crashes, everything else works as
+1. **Active only when asked, or while the computer is not in use.** Decided by the user on 2026-12-23.
+2. **Input from the user always wins.** Stopping works at once, without the model having a say.
+3. Planning and permission are separate. The model proposes, ordinary code decides, and no agent can grant itself anything.
+4. No unrestricted shell. Actions are a short list of typed operations.
+5. Structured information before pictures, events before polling, ordinary code before a model.
+6. The least data that a task needs. No recording of keys, passwords, clipboard, microphone or screen.
+7. A modest CPU without a graphics card is enough for the baseline.
+8. **Without AI the desktop is complete.** If it is off, has no model, fails to load one or crashes, everything else works as
    before.
-8. Lightweight, modular and under the user's control, beside existing Linux distributions, as the rest of Winux.
+9. Lightweight, modular and under the user's control, beside existing Linux distributions, as the rest of Winux.
+
+### When it may be active
+
+The rule of the project owner: the assistant acts only **if the user asks for help, or while the user is not using the
+computer**. Being active means everything that costs or changes something: loading a model, computing, observing, acting,
+and interrupting with a notice.
+
+| State | How it is recognized | The assistant |
+|---|---|---|
+| **In use** | Input within the last minutes, or a program that asks to stay awake, such as a video or a call | Does nothing by itself. No model is loaded. Events are only noted down by plain code |
+| **Asked** | The user opens the Companion or answers its offer | Works on that request only, also while the computer is in use, and stops when it is done |
+| **Not in use** | No input for a set time, and no program that asks to stay awake | May do background work, within the limits below |
+| **Off** | A switch in the settings and quick settings | Nothing, in any state |
+
+- **Coming back ends background work at once.** The first key, movement or touch stops the current action and the computing; the model
+  leaves memory soon after. Nothing is asked first, and work goes on only when the computer is idle again.
+- A request is different: moving the mouse beside it does not cancel it. Only taking over the windows it is working on pauses it, as
+  described in [the loop](#the-loop).
+- The runtime decides this with plain code, and the Policy Engine checks it again before each action. The model has no say, and
+  cannot ask for an exception.
+- Not at rest are also: running on battery, a hot computer, a locked or sleeping session. Then there is no background work.
+- **Proposed, still to be decided:** the time without input (5 minutes), and what background work may do. Nobody is watching then, so
+  the proposal is to only read and prepare: summaries, suggestions, an index of files. Changing windows, files or settings needs a request or an
+  approval given beforehand for exactly that. What was done while the user was away is listed when they return.
+
+The compositor sees all input and can report idleness without telling what was typed. The usual protocols for it are
+`ext-idle-notify` and `idle-inhibit`. Smithay has both; Winux does not offer them yet. Lock and
+idle in Phase 3, part B, need the same.
 
 ## 2. Architecture (planned)
 
@@ -134,6 +163,7 @@ Plain, deterministic code between every plan and every action. It enforces
 
 - explicit capabilities, as few as possible, for the session and for each task;
 - confirmation by the user before anything destructive, sensitive or visible to others;
+- [when the assistant may be active](#when-it-may-be-active);
 - limits on time and resources;
 - cancelling, and the user taking over at once;
 - a record of actions and results that the user can read, without private contents;
@@ -195,6 +225,7 @@ build below or with any memory goal.
 
 | Candidate | For | State |
 |---|---|---|
+| Qwen3.5 2B (Q4_0) | Text, perhaps vision | *Measured* for text: 27 of 40 right, about 1.5 GB |
 | Qwen3.5 0.8B (Q4_0) | Text | *Measured*: too weak to choose actions, 15 of 40 right. See [the results](winux-ai-results.md) |
 | Qwen3-VL 2B | Desktop and GUI perception | To be evaluated |
 | UI-TARS 2B | Made for operating GUIs | To be evaluated |
@@ -304,7 +335,8 @@ programs. X11 programs can watch and control one another, which Winux cannot pre
 | 11 | What is kept | Nothing after the session, until stage 10; the record of actions stays local | |
 | 12 | Different formats of models | One adapter per family that keeps the parts of an answer apart | A second model |
 | 13 | Keeping the desktop smooth | Low priority, limits on memory and threads (cgroup) | Frame times during inference |
-| 14 | Specialists as processes | Modules first | A case where isolation is needed |
+| 14 | When the computer counts as unused, and what may be done then | 5 minutes; only read and prepare | Use in daily life |
+| 15 | Specialists as processes | Modules first | A case where isolation is needed |
 
 ## 9. Stages
 
@@ -314,13 +346,13 @@ tests, like the phases.
 | Stage | Content | Waits for |
 |---|---|---|
 | **AI-01** Architecture and feasibility | Contracts; what the compositor and shell can offer; the missing measurements; evaluation of the candidates on a fixed set of tasks. *Ends with a decision to go on or not* | |
-| **AI-02** Native foundations | Narrow interfaces for window state, focus, events; reading accessibility; recognizing `winux-ai`. The interfaces for input and capture are designed here, but **stay closed until AI-03 can guard them** | AI-01, Phase 1b |
+| **AI-02** Native foundations | Narrow interfaces for window state, focus, events; whether the computer is in use; reading accessibility; recognizing `winux-ai`. The interfaces for input and capture are designed here, but **stay closed until AI-03 can guard them** | AI-01, Phase 1b |
 | **AI-03** Agent Runtime and Policy Engine | Task contracts, lifecycle, cancelling, time limits, permissions, fixed executors. Useful without any model | AI-02 |
 | **AI-04** Local models | Interface to the engine, llama.cpp, loading and unloading, structured output, choosing by task and resources | AI-03 |
 | **AI-05** Native computer use | One agent and the whole loop: perceive, find, act, verify. Accessibility first, pictures on demand. A plain way to see and stop it belongs to this stage | AI-04, Phase 3 part B |
 | **AI-06** Companion | Entry point, taskbar, overlays, progress, conversation, taking over | AI-05, window frames |
 | **AI-07** Hierarchical orchestration | Orchestrator with specialists, delegation, checked results, tasks of many steps | AI-05 |
-| **AI-08** Proactive assistance | Events, Attention Manager: rules for whether to interrupt, quiet by default, aware of focus and do not disturb, set by the user | AI-06 |
+| **AI-08** Proactive assistance | Events, Attention Manager: rules for whether to interrupt, quiet by default, only while the computer is not in use, aware of do not disturb, set by the user | AI-06 |
 | **AI-09** More vision, and voice | Richer visual interaction, push to talk. Optional, loaded on demand. No permanent listening | AI-05 |
 | **AI-10** Packaging, personalization, hardening | Managed runtime and models, offline installation, updates and going back, memory the user can see and delete, privacy, accessibility of Winux AI itself, other hardware | Phase 5 |
 

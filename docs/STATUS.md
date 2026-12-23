@@ -23,6 +23,12 @@ Winux without a desktop around it. Steps 1 and 2 of the window frames, the weath
 
 ### Session tests
 
+Nothing appears on the screen while they run: each case gets a host without one (`weston`, headless, with the real GPU).
+`VISIBLE=1` shows the windows in the session of the user instead. Two run at a time (`JOBS`), and what fails is repeated once alone,
+which the result says. On the MacBook all 84 passed this way on 2026-12-23, one of them only alone, in 6 minutes.
+
+Earlier runs, in windows on the screen:
+
 All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
 passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
 once the computer is too slow for their timing. `case_snap_bus` was added since, and nine cases for
@@ -218,7 +224,7 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 2. Install Rust from [rustup](https://rustup.rs); `rust-toolchain.toml` selects the version. Then:
 
        sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
-           alacritty python3-tk
+           alacritty python3-tk weston
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.
 

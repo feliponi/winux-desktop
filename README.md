@@ -57,7 +57,7 @@ Run the project checks:
 scripts/check.sh
 ```
 
-Run graphical session tests:
+Run graphical session tests, invisibly (needs `weston`):
 
 ```bash
 scripts/smoke.sh

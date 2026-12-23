@@ -1,7 +1,7 @@
 # Where the work stands
 
-Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished steps are merged into
-`main`. The plan being followed is
+Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
+are merged into `main`. **Next: the checks on the MacBook**, see below. The plan that was followed is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -22,7 +22,7 @@ Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished ste
 
 ### Session tests
 
-All 66 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 68 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -33,8 +33,17 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
-step 9.
+## What comes next
+
+In this order. The first was agreed on 2026-12-23, the rest is the proposal:
+
+1. The checks on the MacBook Air with Ubuntu, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
+2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
+   approval and `libgbm-dev`.
+3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
+4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+
+Later, each with a plan of its own: a terminal, and a light file explorer that stays quick while it copies.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
@@ -53,7 +62,7 @@ Phase 1b and needs a plan of its own.
 | 6. Quick settings: a panel with switches, volume and brightness, by its symbol or Alt+A | Done with fake services |
 | 7. Notifications: banners with buttons, a panel at the clock, do not disturb | Done; to be checked with everyday programs on the MacBook |
 | 8. `winux-settings`: wallpaper, taskbar, sound, network, about | Done with fake services |
-| 9. Closing | Next |
+| 9. Closing: crashing services, measurements, independent review | Done under WSL, see [the results](phase-3-results.md) |
 
 Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling

@@ -359,6 +359,7 @@ tests, like the phases.
 | **AI-10** Packaging, personalization, hardening | Managed runtime and models, offline installation, updates and going back, memory the user can see and delete, privacy, accessibility of Winux AI itself, other hardware | Phase 5 |
 
 **Decided on 2026-12-23: Winux AI comes after the other phases.** What exists, the weather forecast, stays as it is.
+At the least, everything on the list [required before Winux AI](STATUS.md#what-comes-next) has to work.
 
 *Exit of the epic:* on the MacBook Air and without a network, the user has a task with several programs done, sees every step,
 interrupts it once by moving the mouse, and the desktop keeps its limits when AI is off.

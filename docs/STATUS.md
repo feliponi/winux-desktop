@@ -68,6 +68,16 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 6. [Winux AI](winux-ai.md). Its first stage, AI-01, has begun, see [its results](winux-ai-results.md). A first small part exists, without any
    model: the [weather forecast](#weather-forecast). It stays as it is until then.
 
+**Required before Winux AI is continued** (decided on 2026-12-23): Winux can be the everyday desktop of one computer. That means:
+
+- [ ] External screens, also through DisplayLink, plugged in and out while it runs (step 4 of Phase 1b)
+- [ ] Closing the lid, sleeping and waking up (step 5 of Phase 1b)
+- [ ] An hour of everyday use without a fault (step 6 of Phase 1b)
+- [ ] An entry on the login screen
+- [ ] A lock screen, also after sleep and when nobody is there (Phase 3, part B)
+- [ ] Asking for the password when a program needs permission (polkit; Phase 3, part B)
+- [ ] Sharing the screen in meetings, and the file dialogs of programs (portals; Phase 3, part B)
+
 What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook), fits in between.
 
 A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.

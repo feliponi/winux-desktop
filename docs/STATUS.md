@@ -58,7 +58,8 @@ After them, in this order. This is a proposal:
 4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 
 Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23: planned, nothing implemented. Its
-first stage, AI-01, finds out whether small local models are good and fast enough. It delays none of the above.
+first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
+[its results](winux-ai-results.md).
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 

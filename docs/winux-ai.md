@@ -195,7 +195,7 @@ build below or with any memory goal.
 
 | Candidate | For | State |
 |---|---|---|
-| Qwen3.5 0.8B (Q4_0) | Text | Speed *measured*, see below. Quality not tested |
+| Qwen3.5 0.8B (Q4_0) | Text | *Measured*: too weak to choose actions, 15 of 40 right. See [the results](winux-ai-results.md) |
 | Qwen3-VL 2B | Desktop and GUI perception | To be evaluated |
 | UI-TARS 2B | Made for operating GUIs | To be evaluated |
 
@@ -218,13 +218,12 @@ programs, understanding pictures, tool calls, heat, or how the desktop feels mea
 What it does suggest: at 86 tokens per second, a prompt of 1000 tokens takes about 12 s before the first word (calculated, not measured). So
 prompts have to be short, and what was read already should be reused.
 
-`llama-cli` also printed what looks like the model's reasoning (`[Start thinking]`) before the answer. **Unresolved.** The template in
-the model file opens a reasoning section if `enable_thinking` is true, and an empty one otherwise, which is a likely cause but has not
-been tried. To validate: correct use of the template, separating the parts of an answer by the model's own format instead of
-deleting words, and clean text for the user.
+`llama-cli` also printed the model's reasoning (`[Start thinking]`) before the answer. With `llama-server` this is solved: it can turn
+reasoning off, or return it apart from the answer. Showing it cleanly to a user has not been built.
 
-**Not validated:** peak memory, smoothness of the desktop, heat, battery, clean answers, structured output, tool calls, loading and
-unloading, shortage of memory, accessibility, capture, any vision model, finding controls, and any complete task.
+Memory, unloading, structured output and smoothness were measured since, see [the results of AI-01](winux-ai-results.md).
+
+**Not validated:** battery, other models, shortage of memory, accessibility, capture, any vision model, finding controls, and any complete task.
 
 ### Development files
 

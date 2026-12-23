@@ -6,8 +6,7 @@ Winux aims to bring a familiar, modern desktop experience to Linux without the o
 
 Designed to run alongside existing desktop environments, Winux is an independent project, not a Linux distribution.
 
-<img width="1281" height="825" alt="image" src="https://github.com/user-attachments/assets/452f273f-263c-4183-8362-78c0c37c2210" />
-
+<img width="1281" height="794" alt="image" src="https://github.com/user-attachments/assets/5b8bd5a4-4467-4dc6-9d72-a89a54ff0422" />
 
 ## Project Status
 
@@ -64,6 +63,8 @@ scripts/smoke.sh
 ```
 
 See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup instructions, known limitations, and next steps.
+
+<img width="1278" height="789" alt="image" src="https://github.com/user-attachments/assets/4e808e1b-bc2f-4652-adc7-636feb2a52d3" />
 
 ## Roadmap
 

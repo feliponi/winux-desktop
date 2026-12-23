@@ -1,6 +1,7 @@
 //! Winux compositor. Phase 1 runs nested inside a window of another desktop session.
 
 mod cli;
+mod cursor;
 mod focus;
 mod grabs;
 mod handlers;
@@ -10,6 +11,7 @@ mod input_script;
 mod keybindings;
 mod render;
 mod state;
+mod taskbar;
 mod windows;
 mod winit;
 mod xwayland;
@@ -74,6 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.run(None, &mut state, |state| {
         state.space.refresh();
         state.popups.cleanup();
+        state.check_cursor();
         if let Err(err) = state.display_handle.flush_clients() {
             tracing::warn!(%err, "could not flush clients");
         }

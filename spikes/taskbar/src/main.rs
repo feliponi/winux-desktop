@@ -17,6 +17,7 @@ use iced_exwlshell::{
 use iced_runtime::{Action, task, window::Action as WindowAction};
 
 const HEIGHT: u32 = 48;
+const FRAMES: usize = 180;
 const MENU: (u32, u32) = (640, 720);
 
 fn main() -> Result<(), iced_exwlshell::Error> {
@@ -40,6 +41,8 @@ struct Taskbar {
     menu: Option<window::Id>,
     search: String,
     time: String,
+    /// Frame times while the menu slides, to measure animation. Set ANIMATE=1.
+    frames: Vec<std::time::Instant>,
 }
 
 #[to_exwlshell_message]
@@ -48,6 +51,7 @@ enum Message {
     Start,
     Search(String),
     Tick,
+    Frame(std::time::Instant),
     Window(window::Id, window::Event),
 }
 
@@ -71,13 +75,18 @@ impl Taskbar {
     fn new() -> (Self, Task<Message>) {
         let icons = icons();
         println!("taskbar: {} icons", icons.len());
-        (Self { icons, width: 0.0, menu: None, search: String::new(), time: now() }, Task::none())
+        (Self { icons, width: 0.0, menu: None, search: String::new(), time: now(), frames: Vec::new() }, Task::none())
     }
 
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             iced::time::every(Duration::from_secs(60)).map(|_| Message::Tick),
             window::events().map(|(id, event)| Message::Window(id, event)),
+            if self.menu.is_some() && self.frames.len() <= FRAMES && std::env::var_os("ANIMATE").is_some() {
+                window::frames().map(Message::Frame)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -103,6 +112,15 @@ impl Taskbar {
             Message::Search(text) => {
                 println!("taskbar: search {text}");
                 self.search = text;
+            }
+            Message::Frame(at) => {
+                self.frames.push(at);
+                if self.frames.len() == FRAMES {
+                    let mut gaps: Vec<_> = self.frames.windows(2).map(|pair| (pair[1] - pair[0]).as_micros()).collect();
+                    gaps.sort();
+                    let mean = gaps.iter().sum::<u128>() / gaps.len() as u128;
+                    println!("taskbar: frame mean {mean} us, median {}, p95 {}", gaps[gaps.len() / 2], gaps[gaps.len() * 95 / 100]);
+                }
             }
             Message::Tick => self.time = now(),
             Message::Window(id, event) => match event {
@@ -164,7 +182,7 @@ impl Taskbar {
         container(
             column![search, text("Pinned").size(15), column(grid).spacing(28)]
                 .spacing(24)
-                .padding(32),
+                .padding(iced::Padding::new(32.0).top(32.0 + (self.frames.len() % 60) as f32)),
         )
         .style(|_| panel(8.0))
         .width(Length::Fill)

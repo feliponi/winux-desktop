@@ -4,6 +4,7 @@ use std::{os::fd::OwnedFd, process::Stdio};
 
 use smithay::{
     desktop::Window,
+    input::pointer::GrabStartData,
     utils::{Logical, Rectangle, SERIAL_COUNTER},
     wayland::{
         compositor::CompositorHandler,
@@ -18,7 +19,7 @@ use smithay::{
     },
     xwayland::{
         X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
-        xwm::{Reorder, ResizeEdge, XwmId},
+        xwm::{Reorder, ResizeEdge, WmWindowProperty, XwmId},
     },
 };
 use winux_wm::{Edges, Rect, WindowId};
@@ -113,8 +114,8 @@ impl XwmHandler for Winux {
             return;
         }
         if self.id_for_x11(&surface).is_none() {
-            let maximized = surface.is_maximized();
-            self.add_window(Window::new_x11_window(surface), maximized);
+            let (maximized, fullscreen) = (surface.is_maximized(), surface.is_fullscreen());
+            self.add_window(Window::new_x11_window(surface), maximized, fullscreen);
         }
     }
 
@@ -155,10 +156,10 @@ impl XwmHandler for Winux {
         wanted.size.w = w.map_or(wanted.size.w, |w| w as i32);
         wanted.size.h = h.map_or(wanted.size.h, |h| h as i32);
         match self.id_for_x11(&surface) {
-            // A managed window may choose its size but not its position, and neither if maximized.
+            // A managed window may choose its size but not its position, and neither if it fills the screen.
             Some(id) => {
                 if let Some(rect) = self.stack.geometry(id)
-                    && !self.stack.is_maximized(id)
+                    && !self.has_fixed_size(id)
                 {
                     let rect = Rect { w: wanted.size.w, h: wanted.size.h, ..rect };
                     self.stack.set_geometry(id, rect);
@@ -194,6 +195,35 @@ impl XwmHandler for Winux {
         }
     }
 
+    fn property_notify(&mut self, _xwm: XwmId, surface: X11Surface, property: WmWindowProperty) {
+        match property {
+            WmWindowProperty::Class => {
+                if let Some(id) = self.id_for_x11(&surface)
+                    && let Some(managed) = self.windows.get_mut(&id)
+                {
+                    managed.app_id = surface.class();
+                    self.sync_taskbars();
+                }
+            }
+            WmWindowProperty::Title => self.sync_taskbars(),
+            _ => {}
+        }
+    }
+
+    /// X11 has no tokens. Honest applications give the time of the input that caused the request,
+    /// or none if there was no input.
+    fn active_window_request(
+        &mut self,
+        _xwm: XwmId,
+        surface: X11Surface,
+        timestamp: u32,
+        _currently_active_window: Option<X11Surface>,
+    ) {
+        if let Some(id) = self.id_for_x11(&surface).filter(|_| timestamp != 0) {
+            self.activate_window(id);
+        }
+    }
+
     fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(id) = self.id_for_x11(&surface).filter(|&id| !self.stack.is_maximized(id)) {
             self.toggle_maximize(id);
@@ -206,6 +236,18 @@ impl XwmHandler for Winux {
         }
     }
 
+    fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(id) = self.id_for_x11(&surface) {
+            self.set_fullscreen(id, true);
+        }
+    }
+
+    fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(id) = self.id_for_x11(&surface) {
+            self.set_fullscreen(id, false);
+        }
+    }
+
     fn minimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(id) = self.id_for_x11(&surface) {
             self.stack.minimize(id);
@@ -215,9 +257,7 @@ impl XwmHandler for Winux {
 
     fn unminimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(id) = self.id_for_x11(&surface) {
-            self.clicked_layer = None;
-            self.stack.focus(id);
-            self.sync_layout();
+            self.activate_window(id);
         }
     }
 
@@ -229,16 +269,13 @@ impl XwmHandler for Winux {
             top: matches!(edge, Top | TopLeft | TopRight),
             bottom: matches!(edge, Bottom | BottomLeft | BottomRight),
         };
-        let start = self.seat.get_pointer().and_then(|pointer| pointer.grab_start_data());
-        if let (Some(id), Some(start)) = (self.id_for_x11(&surface), start) {
+        if let Some((id, start)) = self.pressed_x11(&surface) {
             self.start_resize(id, edges, start, SERIAL_COUNTER.next_serial());
         }
     }
 
     fn move_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32) {
-        // Without a pressed button there is nothing to end the drag.
-        let start = self.seat.get_pointer().and_then(|pointer| pointer.grab_start_data());
-        if let (Some(id), Some(start)) = (self.id_for_x11(&surface), start) {
+        if let Some((id, start)) = self.pressed_x11(&surface) {
             self.start_move(id, start, SERIAL_COUNTER.next_serial());
         }
     }
@@ -297,6 +334,17 @@ impl XwmHandler for Winux {
 }
 
 impl Winux {
+    /// The press that began on this window, if a button is still down. Without one there is nothing
+    /// to end a drag, and a press on another window must not be taken over.
+    fn pressed_x11(&self, surface: &X11Surface) -> Option<(WindowId, GrabStartData<Self>)> {
+        let start = self.seat.get_pointer()?.grab_start_data()?;
+        let (focus, _) = start.focus.as_ref()?;
+        if surface.wl_surface().as_ref() != Some(focus) {
+            return None;
+        }
+        Some((self.id_for_x11(surface)?, start))
+    }
+
     fn forget_x11(&mut self, surface: &X11Surface) {
         if let Some(id) = self.id_for_x11(surface) {
             self.remove_window(id);

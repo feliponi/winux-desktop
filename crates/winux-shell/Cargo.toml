@@ -1,0 +1,24 @@
+[package]
+name = "winux-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rustix = { version = "1", features = ["fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+winux-apps = { path = "../winux-apps" }
+winux-config = { path = "../winux-config" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+iced = { version = "0.14", default-features = false, features = ["image-without-codecs", "tokio", "wayland", "wgpu"] }
+# Newer versions need a newer Rust than the pinned one.
+iced_exwlshell = { version = "=0.20.1", default-features = false, features = ["macros"] }
+iced_runtime = { version = "0.14", default-features = false }
+resvg = { version = "0.50", default-features = false }
+tokio = { version = "1", features = ["rt", "time"] }

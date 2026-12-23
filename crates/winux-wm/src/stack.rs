@@ -2,18 +2,27 @@ use crate::{Rect, WindowId};
 
 const CASCADE_STEP: i32 = 32;
 
+/// The space on a display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Screen {
+    pub full: Rect,
+    /// The part that panels leave to windows.
+    pub work_area: Rect,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Entry {
     id: WindowId,
-    /// Geometry when not maximized.
+    /// Geometry when neither maximized nor fullscreen.
     normal: Rect,
     maximized: bool,
+    fullscreen: bool,
 }
 
 /// All windows of a workspace: their geometry, stacking order and focus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowStack {
-    work_area: Rect,
+    screen: Screen,
     /// Most recently used first. Stacking order is the reverse of this.
     windows: Vec<Entry>,
     /// Oldest first.
@@ -22,21 +31,34 @@ pub struct WindowStack {
 }
 
 impl WindowStack {
-    pub fn new(work_area: Rect) -> Self {
-        Self { work_area, windows: Vec::new(), minimized: Vec::new(), cascade: 0 }
+    pub fn new(screen: Screen) -> Self {
+        Self { screen, windows: Vec::new(), minimized: Vec::new(), cascade: 0 }
     }
 
-    /// Places a new window, focuses it and returns its geometry.
-    pub fn add(&mut self, id: WindowId, size: (i32, i32)) -> Rect {
-        let area = self.work_area;
+    /// Places a new window, focuses it and returns its geometry. A dialog goes to the middle of its
+    /// parent, other windows are cascaded.
+    pub fn add(&mut self, id: WindowId, size: (i32, i32), parent: Option<WindowId>) -> Rect {
+        let area = self.screen.work_area;
         let (w, h) = (size.0.min(area.w).max(1), size.1.min(area.h).max(1));
+        let normal = match parent.and_then(|parent| self.geometry(parent)) {
+            Some(parent) => {
+                let x = parent.x + (parent.w - w) / 2;
+                let y = parent.y + (parent.h - h) / 2;
+                let (right, bottom) = (area.x + area.w - w, area.y + area.h - h);
+                Rect::new(x.min(right).max(area.x), y.min(bottom).max(area.y), w, h)
+            }
+            None => self.next_in_cascade(area, w, h),
+        };
+        self.windows.insert(0, Entry { id, normal, maximized: false, fullscreen: false });
+        normal
+    }
+
+    fn next_in_cascade(&mut self, area: Rect, w: i32, h: i32) -> Rect {
         let offset = self.cascade * CASCADE_STEP;
         let offset = if offset + w > area.w || offset + h > area.h { 0 } else { offset };
         self.cascade = offset / CASCADE_STEP + 1;
 
-        let normal = Rect::new(area.x + offset, area.y + offset, w, h);
-        self.windows.insert(0, Entry { id, normal, maximized: false });
-        normal
+        Rect::new(area.x + offset, area.y + offset, w, h)
     }
 
     pub fn remove(&mut self, id: WindowId) {
@@ -65,11 +87,12 @@ impl WindowStack {
         self.get(id).map(|window| self.current(window))
     }
 
-    /// Moves or resizes a window. A maximized window stops being maximized.
+    /// Moves or resizes a window, which is then neither maximized nor fullscreen.
     pub fn set_geometry(&mut self, id: WindowId, rect: Rect) {
         if let Some(window) = self.get_mut(id) {
             window.normal = rect;
             window.maximized = false;
+            window.fullscreen = false;
         }
     }
 
@@ -77,10 +100,26 @@ impl WindowStack {
         self.get(id).is_some_and(|window| window.maximized)
     }
 
-    /// Maximizes or restores a window and returns its new geometry.
+    pub fn is_fullscreen(&self, id: WindowId) -> bool {
+        self.get(id).is_some_and(|window| window.fullscreen)
+    }
+
+    /// Covers the whole screen with a window, or gives it back the geometry it had.
+    pub fn set_fullscreen(&mut self, id: WindowId, fullscreen: bool) {
+        if let Some(window) = self.get_mut(id) {
+            window.fullscreen = fullscreen;
+        }
+    }
+
+    pub fn is_minimized(&self, id: WindowId) -> bool {
+        self.minimized.contains(&id)
+    }
+
+    /// Maximizes or restores a window and returns its new geometry. Ends fullscreen.
     pub fn toggle_maximize(&mut self, id: WindowId) -> Option<Rect> {
         let window = self.get_mut(id)?;
         window.maximized = !window.maximized;
+        window.fullscreen = false;
         self.geometry(id)
     }
 
@@ -104,19 +143,25 @@ impl WindowStack {
         Some(id)
     }
 
-    /// Changes the area available to windows and returns the windows that had to change.
-    pub fn set_work_area(&mut self, area: Rect) -> Vec<(WindowId, Rect)> {
+    /// Changes the space available to windows and returns the windows that had to change.
+    pub fn set_screen(&mut self, screen: Screen) -> Vec<(WindowId, Rect)> {
         let before: Vec<_> = self.windows.iter().map(|window| self.current(window)).collect();
-        self.work_area = area;
+        self.screen = screen;
         for window in &mut self.windows {
-            window.normal = window.normal.keep_reachable(area);
+            window.normal = window.normal.keep_reachable(screen.work_area);
         }
         let windows = self.windows.iter().map(|window| (window.id, self.current(window)));
         windows.zip(before).filter(|((_, now), old)| now != old).map(|(new, _)| new).collect()
     }
 
     fn current(&self, window: &Entry) -> Rect {
-        if window.maximized { self.work_area } else { window.normal }
+        if window.fullscreen {
+            self.screen.full
+        } else if window.maximized {
+            self.screen.work_area
+        } else {
+            window.normal
+        }
     }
 
     fn visible_mru(&self) -> impl DoubleEndedIterator<Item = WindowId> + '_ {
@@ -137,6 +182,63 @@ mod tests {
     use super::*;
 
     const AREA: Rect = Rect::new(0, 0, 1280, 752);
+    const FULL: Rect = Rect::new(0, 0, 1280, 800);
+
+    fn screen(work_area: Rect) -> Screen {
+        Screen { full: FULL, work_area }
+    }
+
+    #[test]
+    fn dialog_opens_in_the_middle_of_its_parent() {
+        let mut stack = stack(1);
+        stack.set_geometry(id(1), Rect::new(300, 200, 400, 300));
+        assert_eq!(stack.add(id(2), (200, 100), Some(id(1))), Rect::new(400, 300, 200, 100));
+        // The cascade continues as if the dialog had not been there.
+        assert_eq!(stack.add(id(3), (400, 300), None), Rect::new(32, 32, 400, 300));
+    }
+
+    #[test]
+    fn dialog_stays_on_screen() {
+        let mut stack = stack(1);
+        stack.set_geometry(id(1), Rect::new(-300, 700, 400, 300));
+        let bottom = AREA.h - 300;
+        assert_eq!(stack.add(id(2), (600, 300), Some(id(1))), Rect::new(0, bottom, 600, 300));
+    }
+
+    #[test]
+    fn dialog_of_an_unknown_window_is_cascaded() {
+        assert_eq!(stack(0).add(id(1), (400, 300), Some(id(9))), Rect::new(0, 0, 400, 300));
+    }
+
+    #[test]
+    fn fullscreen_round_trip() {
+        let mut stack = stack(1);
+        let before = stack.geometry(id(1));
+        stack.set_fullscreen(id(1), true);
+        assert_eq!(stack.geometry(id(1)), Some(FULL));
+        stack.set_fullscreen(id(1), false);
+        assert_eq!(stack.geometry(id(1)), before);
+    }
+
+    #[test]
+    fn leaving_fullscreen_returns_to_maximized() {
+        let mut stack = stack(1);
+        stack.toggle_maximize(id(1));
+        stack.set_fullscreen(id(1), true);
+        assert_eq!(stack.geometry(id(1)), Some(FULL));
+        stack.set_fullscreen(id(1), false);
+        assert_eq!(stack.geometry(id(1)), Some(AREA));
+    }
+
+    #[test]
+    fn maximizing_and_moving_end_fullscreen() {
+        let mut stack = stack(1);
+        stack.set_fullscreen(id(1), true);
+        assert_eq!(stack.toggle_maximize(id(1)), Some(AREA));
+        stack.set_fullscreen(id(1), true);
+        stack.set_geometry(id(1), Rect::new(5, 5, 100, 100));
+        assert!(!stack.is_fullscreen(id(1)) && !stack.is_maximized(id(1)));
+    }
 
     fn id(n: u64) -> WindowId {
         WindowId(n)
@@ -144,33 +246,33 @@ mod tests {
 
     /// A stack with windows 1..=count, each 400x300.
     fn stack(count: u64) -> WindowStack {
-        let mut stack = WindowStack::new(AREA);
+        let mut stack = WindowStack::new(screen(AREA));
         for n in 1..=count {
-            stack.add(id(n), (400, 300));
+            stack.add(id(n), (400, 300), None);
         }
         stack
     }
 
     #[test]
     fn second_window_cascades() {
-        let mut stack = WindowStack::new(AREA);
-        let first = stack.add(id(1), (400, 300));
-        let second = stack.add(id(2), (400, 300));
+        let mut stack = WindowStack::new(screen(AREA));
+        let first = stack.add(id(1), (400, 300), None);
+        let second = stack.add(id(2), (400, 300), None);
         assert_eq!((second.x - first.x, second.y - first.y), (32, 32));
     }
 
     #[test]
     fn cascade_never_leaves_the_work_area() {
-        let mut stack = WindowStack::new(AREA);
+        let mut stack = WindowStack::new(screen(AREA));
         for n in 0..100 {
-            let rect = stack.add(id(n), (400, 300));
+            let rect = stack.add(id(n), (400, 300), None);
             assert!(rect.x + rect.w <= AREA.w && rect.y + rect.h <= AREA.h, "{rect:?}");
         }
     }
 
     #[test]
     fn add_larger_than_work_area() {
-        assert_eq!(WindowStack::new(AREA).add(id(1), (3000, 2000)), AREA);
+        assert_eq!(WindowStack::new(screen(AREA)).add(id(1), (3000, 2000), None), AREA);
     }
 
     #[test]
@@ -231,7 +333,7 @@ mod tests {
         let mut stack = stack(1);
         let small = Rect::new(0, 0, 800, 552);
         stack.toggle_maximize(id(1));
-        assert_eq!(stack.set_work_area(small), [(id(1), small)]);
+        assert_eq!(stack.set_screen(screen(small)), [(id(1), small)]);
         assert_eq!(stack.geometry(id(1)), Some(small));
     }
 
@@ -239,7 +341,7 @@ mod tests {
     fn shrink_keeps_window_reachable() {
         let mut stack = stack(2);
         stack.set_geometry(id(1), Rect::new(1200, 700, 400, 300));
-        let changed = stack.set_work_area(Rect::new(0, 0, 800, 552));
+        let changed = stack.set_screen(screen(Rect::new(0, 0, 800, 552)));
         assert_eq!(changed, [(id(1), Rect::new(800 - 64, 552 - 32, 400, 300))]);
     }
 
@@ -248,15 +350,15 @@ mod tests {
         let mut stack = stack(1);
         stack.set_geometry(id(1), Rect::new(1200, 0, 400, 300));
         stack.toggle_maximize(id(1));
-        stack.set_work_area(Rect::new(0, 0, 800, 552));
+        stack.set_screen(screen(Rect::new(0, 0, 800, 552)));
         assert_eq!(stack.toggle_maximize(id(1)), Some(Rect::new(800 - 64, 0, 400, 300)));
     }
 
     #[test]
     fn tiny_work_area_does_not_panic() {
         let mut stack = stack(2);
-        stack.set_work_area(Rect::new(0, 0, 0, 0));
-        stack.add(id(3), (400, 300));
+        stack.set_screen(screen(Rect::new(0, 0, 0, 0)));
+        stack.add(id(3), (400, 300), None);
     }
 
     #[test]

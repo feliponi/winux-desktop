@@ -4,7 +4,8 @@ A lightweight, Windows 11-inspired desktop environment for Linux, written in Rus
 distribution: the goal is to install it next to GNOME or KDE and pick it at login.
 
 **Status: proof of concept.** There is a window manager that runs inside a window of your current
-desktop. There is no taskbar, Start menu or login session yet. See
+desktop. The taskbar is being written; there is no Start menu or login session yet.
+[Where the work stands](docs/STATUS.md) says how to continue. See
 [the architecture and roadmap](docs/phase-0-architecture.md) and
 [the Phase 1 results](docs/phase-1-results.md).
 

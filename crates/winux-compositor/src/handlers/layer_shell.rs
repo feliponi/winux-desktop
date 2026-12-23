@@ -82,14 +82,22 @@ impl Winux {
         self.sync_keyboard_focus();
     }
 
+    /// The layers in front of and behind the windows, each from top to bottom. A fullscreen window
+    /// covers normal panels.
+    pub fn layers(&self) -> (&'static [Layer], &'static [Layer]) {
+        const LAYERS: [Layer; 4] = [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background];
+        let fullscreen = self.stack.focused().is_some_and(|id| self.stack.is_fullscreen(id));
+        LAYERS.split_at(if fullscreen { 1 } else { 2 })
+    }
+
     /// Finds the surface at a position on the given layers, listed from top to bottom.
     pub fn layer_surface_under(
         &self,
-        layers: [Layer; 2],
+        layers: &[Layer],
         pos: Point<f64, Logical>,
     ) -> Option<(LayerSurface, WlSurface, Point<f64, Logical>)> {
         let map = layer_map_for_output(&self.output);
-        layers.into_iter().find_map(|level| {
+        layers.iter().find_map(|&level| {
             map.layers_on(level).rev().find_map(|layer| {
                 let origin = map.layer_geometry(layer)?.loc;
                 let (surface, offset) =

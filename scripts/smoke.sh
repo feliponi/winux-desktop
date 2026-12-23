@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --example layer_bar || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
@@ -25,6 +25,14 @@ has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 # script <log> <lines>: writes an input script beside the log and prints its path.
 # Times are milliseconds after the first window appears.
 script() { printf '%s\n' "$2" >"${1%.log}.input"; echo "${1%.log}.input"; }
+# pixel <ppm> <x> <y>: prints the color in hexadecimal.
+pixel() {
+    python3 -I -c 'import sys
+data = open(sys.argv[1], "rb").read(); x, y = map(int, sys.argv[2:])
+header = data.index(b"\n") + 1; width = int(data.split()[1])
+print(data[header + (y * width + x) * 3:][:3].hex())' "$@"
+}
+
 # layout <log> <n>: sets x y w h maximized from the nth "layout" line.
 layout() {
     local line; line=$(grep -o 'layout app_id=.*' "$1" | sed -n "$2p")
@@ -33,6 +41,92 @@ layout() {
 }
 # expect <description> <arithmetic or test expression>
 expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maximized=$maximized keyboard=$keyboard"; return 1; fi; }
+
+# The interface with its own settings directory, so the user's settings do not matter.
+# shell_with <log> <settings>: prints the command that starts it.
+shell_with() {
+    local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
+    echo "RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
+}
+
+case_wallpaper() {
+    python3 -I -c 'import struct, sys, zlib
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+row = b"\0" + b"\xff\0\0" * 640 + b"\0\0\xff" * 640
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 1280, 800, 8, 2, 0, 0, 0))
+    + chunk(b"IDAT", zlib.compress(row * 800)) + chunk(b"IEND", b""))' target/smoke/case_wallpaper.png
+    run "$1" --command "$(shell_with "$1" "wallpaper.image = \"$LOGS/case_wallpaper.png\"") & exec foot" \
+        --input-script "$(script "$1" \
+'1500 screenshot target/smoke/case_wallpaper.ppm
+1600 resize-host 1000 700
+2500 screenshot target/smoke/case_wallpaper2.ppm')" || return 1
+    local colors; colors="$(pixel target/smoke/case_wallpaper.ppm 30 700) $(pixel target/smoke/case_wallpaper.ppm 1250 20)"
+    colors+=" $(pixel target/smoke/case_wallpaper2.ppm 30 600) $(pixel target/smoke/case_wallpaper2.ppm 990 20)"
+    [ "$colors" = "ff0000 0000ff ff0000 0000ff" ] || { echo "wrong colors: $colors"; return 1; }
+}
+
+# The buttons below are 44 wide: with Start and two programs the row covers 574 to 706.
+PINNED='taskbar.pinned = ["foot", "Alacritty"]'
+click() { printf '%s move %s\n%s press left\n%s release left\n' "$1" "$2" $(($1 + 30)) $(($1 + 80)); }
+
+case_taskbar_launch() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '684 776')
+4500 state
+4600 screenshot target/smoke/case_taskbar_launch.ppm")" || return 1
+    has "$1" "window mapped app_id=Alacritty" && has "$1" "work_area=0,0,1280,752" || return 1
+    layout "$1" 1 && expect "the new window in front" '[ $focused = false ]'
+}
+
+case_taskbar_click() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '640 776')
+2700 state
+$(click 2800 '640 776')
+3500 state")" || return 1
+    [ "$(grep -c 'layout app_id=foot' "$1")" = 1 ] || { echo "the first click has to minimize, the second restore"; return 1; }
+    layout "$1" 1 && expect "the window restored with the keyboard" '[ $focused$keyboard = truetrue ]'
+}
+
+# A wallpaper that takes long to load must not hold up the list of windows. Reading a pipe waits
+# until something opens it for writing, so this does not depend on the speed of the machine.
+case_taskbar_slow_wallpaper() {
+    local pipe=${1%.log}.pipe; rm -f "$pipe"; mkfifo "$pipe"
+    run "$1" --command "$(shell_with "$1" "$PINNED
+wallpaper.image = \"$pipe\"") & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '640 776')
+2700 state
+2800 run timeout 2 sh -c ': >$pipe'
+4000 state")" || return 1
+    has "$1" "layout empty" && has "$1" "wallpaper 1280x800" || return 1
+    [ "$(grep -oE 'layout empty|wallpaper 1280x800' "$1" | head -n1)" = "layout empty" ] || { echo "the wallpaper did not wait"; return 1; }
+}
+
+case_taskbar_menu() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"2000 move 640 776
+2030 press right
+2080 release right
+2800 screenshot target/smoke/case_taskbar_menu.ppm
+$(click 3000 '640 681')
+3500 move 684 776
+3530 press right
+3580 release right
+$(click 4300 '684 715')")" || return 1
+    has "$1" "window closed app_id=foot" || return 1
+    grep -q 'pinned = \["Alacritty"\]' "${1%.log}.config/winux/config.toml" || { echo "not unpinned"; return 1; }
+}
+
+case_taskbar_list() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & foot & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '640 776')
+2800 screenshot target/smoke/case_taskbar_list.ppm
+2900 state
+$(click 3000 '640 685')
+3700 state")" || return 1
+    layout "$1" 2 && expect "the newer window in front" '[ $x$focused = 32true ]' || return 1
+    layout "$1" 4 && expect "the older window in front" '[ $x$focused = 0true ]'
+}
 
 case_foot()      { run "$1" --command foot && has "$1" "window mapped app_id=foot"; }
 case_alacritty() { run "$1" --command alacritty && has "$1" "window mapped app_id=Alacritty"; }
@@ -374,6 +468,121 @@ case_x11_clipboard() {
 3300 key v
 4000 state")" || return 1
     has "$1" "tk: clipboard wayland-text" && has target/smoke/clipboard.txt "terminal: clipboard x11-text"
+}
+
+EXAMPLES=$PWD/target/debug/examples
+
+# A taskbar sees windows appear, change and close, and can control them.
+case_taskbar() {
+    local do="$EXAMPLES/toplevels"
+    run "$1" --command "foot --title=One --app-id=one & sleep 0.5; $do watch & exec foot --title=Two --app-id=two" \
+        --input-script "$(script "$1" \
+"1000 run $do activate one
+1400 state
+1500 run $do minimize one
+1900 state
+2000 run $do maximize two
+2400 state
+2500 run $do activate one
+2900 state
+3000 run $do unmaximize two
+3400 state
+3500 run $do close two
+4200 state")" || return 1
+    has "$1" "toplevel one title=[One] states=[activated]" && has "$1" "toplevel one title=[One] states=[minimized]" &&
+        has "$1" "toplevel two title=[Two] states=[maximized+activated]" && has "$1" "toplevel two closed" &&
+        [ "$(grep -o 'layout app_id=[a-z]*' "$1" | cut -d= -f2 | paste -sd' ')" = "two one two two two one two one one" ] ||
+        { echo "wrong windows: $(grep -o 'layout app_id=[a-z]*' "$1" | cut -d= -f2 | paste -sd' ')"; return 1; }
+}
+
+# X11 windows appear in the taskbar as well.
+case_taskbar_x11() {
+    run "$1" --command "$EXAMPLES/toplevels watch & $TK" --input-script "$(script "$1" \
+"1000 run $EXAMPLES/toplevels close Tkclient
+2000 state")" || return 1
+    has "$1" "toplevel Tkclient title=[tkclient] states=[activated]" && has "$1" "toplevel Tkclient closed" && has "$1" "layout empty"
+}
+
+# An application may come to the front only as a result of user input.
+case_activation() {
+    run "$1" --command "$EXAMPLES/activation" --input-script "$(script "$1" \
+'600 state
+700 key v
+1000 state
+1100 key c
+1400 state')" || return 1
+    layout "$1" 2 && expect "the second window in front" '[ $focused = true ]' &&
+        layout "$1" 4 && expect "no change without user input" '[ $focused = true ]' &&
+        grep -o 'layout app_id=.*' "$1" | tail -1 | grep -q 'app_id=first .*keyboard=true' || { echo "the first window did not come to the front"; return 1; }
+}
+
+# Fullscreen covers panels too, and leaving it restores the window.
+case_fullscreen() {
+    run "$1" --command "$BAR & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+'600 state
+700 key f11
+1300 state
+1400 screenshot target/smoke/case_fullscreen.ppm
+1500 key f11
+2100 state')" || return 1
+    layout "$1" 1 && local w0=$w h0=$h && layout "$1" 2 &&
+        expect "a window covering the screen" '[ $x,$y,$w,$h = 0,0,1280,800 ]' &&
+        layout "$1" 3 && expect "the old size below the bar" '[ $y = 40 ] && [ $w = $w0 ] && [ $h = $h0 ]' &&
+        expect "no bar in the picture" '[ "$(pixel target/smoke/case_fullscreen.ppm 700 10)" != 2060c0 ]'
+}
+
+case_fullscreen_x11() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+'600 key e
+1500 state
+1600 key e
+2500 state')" || return 1
+    layout "$1" 1 && expect "a window covering the screen" '[ $x,$y,$w,$h = 0,0,1280,800 ]' && has "$1" "tk: size 1280x" &&
+        layout "$1" 2 && expect "the old size" '[ $w = 300 ]'
+}
+
+# A dialog opens in the middle of its window.
+case_dialog() {
+    run "$1" --command "$EXAMPLES/activation dialog" --input-script "$(script "$1" '600 state')" || return 1
+    layout "$1" 2 && expect "a centered dialog" '[ $x,$y,$w = 100,100,200 ]'
+}
+
+# Applications choose the pointer's shape, by name or by picture.
+case_cursor() {
+    run "$1" --command "foot & exec python3 tests/clients/x11.py" --input-script "$(script "$1" \
+'1500 move 650 450
+2000 move 150 150
+2300 screenshot target/smoke/case_cursor.ppm
+2500 move 1200 700')" || return 1
+    has "$1" "cursor=text" && has "$1" "cursor=picture" && has "$1" "cursor=default"
+}
+
+# The click that closes a menu also reaches the window that was clicked.
+case_menu_click_through() {
+    run "$1" --command "$BAR & foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+'1500 state
+1600 move 900 20
+1700 press left
+1750 release left
+2200 move 10 200
+2300 press left
+2350 release left
+2800 state')" || return 1
+    layout "$1" 2 && expect "two on top first" '[ $focused = true ]' && has "$1" "bar: popup done" &&
+        grep -o 'layout app_id=.*' "$1" | tail -1 | grep -q 'app_id=one .*keyboard=true' || { echo "the clicked window did not get the keyboard"; return 1; }
+}
+
+# An X11 application cannot take over a drag that began in another window.
+case_x11_foreign_drag() {
+    run "$1" --command "foot & exec python3 tests/clients/x11_grabber.py" --input-script "$(script "$1" \
+'600 state
+1000 move 500 400
+1050 press left
+2600 move 700 500
+2700 release left
+3000 state')" || return 1
+    has "$1" "grabber: asked to be moved" &&
+        [ "$(grep -o 'app_id=Grabber x=[0-9]* y=[0-9]*' "$1" | sort -u | wc -l)" = 1 ] || { echo "the X11 window moved"; return 1; }
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

@@ -8,7 +8,7 @@ use smithay::{
         winit::WinitGraphicsBackend,
     },
     desktop::{LayerSurface, PopupManager, Space, Window, WindowSurfaceType},
-    input::{Seat, SeatState, keyboard::Keycode},
+    input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
     output::Output,
     reexports::{
         calloop::{
@@ -23,6 +23,7 @@ use smithay::{
     utils::{Logical, Point},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
+        cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
@@ -34,14 +35,19 @@ use smithay::{
         shm::ShmState,
         socket::ListeningSocketSource,
         viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
         xwayland_shell::XWaylandShellState,
     },
     xwayland::X11Wm,
 };
 
-use winux_wm::{Rect, WindowId, WindowStack};
+use winux_wm::{Screen, WindowId, WindowStack};
 
-use crate::windows::{Managed, Unmapped};
+use crate::{
+    handlers::xdg_shell::Menu,
+    taskbar::TaskbarState,
+    windows::{Managed, Unmapped},
+};
 
 pub struct Winux {
     pub start_time: Instant,
@@ -60,20 +66,21 @@ pub struct Winux {
     pub space: Space<Window>,
     /// Decides geometry, stacking and focus. `sync_layout` applies it to `space`.
     pub stack: WindowStack,
-    /// The part of the output that windows may use.
-    pub work_area: Rect,
+    /// The output, and the part of it that windows may use.
+    pub screen: Screen,
     pub windows: HashMap<WindowId, Managed>,
     pub next_window_id: u64,
     pub unmapped: Vec<Unmapped>,
     /// Keys whose press triggered a shortcut; their release is hidden from applications too.
     pub suppressed_keys: Vec<Keycode>,
+    pub cursor: CursorImageStatus,
     pub popups: PopupManager,
     /// X11 menus and tooltips. They stay above all windows.
     pub x11_popups: Vec<Window>,
     /// The panel clicked last, if no window was clicked since. It may take the keyboard.
     pub clicked_layer: Option<LayerSurface>,
-    /// Whether the current pointer grab belongs to a menu.
-    pub popups_grabbed: bool,
+    /// The open menu that has the pointer and the keyboard.
+    pub menu: Option<Menu>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -85,6 +92,9 @@ pub struct Winux {
     pub x11_display: Option<u32>,
     pub startup_command: Option<String>,
     pub layer_shell_state: WlrLayerShellState,
+    pub _cursor_shape_state: CursorShapeManagerState,
+    pub taskbars: TaskbarState,
+    pub activation_state: XdgActivationState,
     pub _output_manager_state: OutputManagerState,
     pub _fractional_scale_state: FractionalScaleManagerState,
     pub _viewporter_state: ViewporterState,
@@ -129,16 +139,17 @@ impl Winux {
             redraw_queued: false,
             frames: 0,
             space,
-            stack: WindowStack::new(Rect::new(0, 0, 0, 0)),
-            work_area: Rect::new(0, 0, 0, 0),
+            stack: WindowStack::new(Screen::default()),
+            screen: Screen::default(),
             windows: HashMap::new(),
             next_window_id: 0,
             unmapped: Vec::new(),
             suppressed_keys: Vec::new(),
+            cursor: CursorImageStatus::default_named(),
             popups: PopupManager::default(),
             x11_popups: Vec::new(),
             clicked_layer: None,
-            popups_grabbed: false,
+            menu: None,
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
             shm_state: ShmState::new::<Self>(&dh, vec![]),
@@ -147,6 +158,9 @@ impl Winux {
             xwm: None,
             x11_display: None,
             startup_command: None,
+            _cursor_shape_state: CursorShapeManagerState::new::<Self>(&dh),
+            taskbars: TaskbarState::new(&dh),
+            activation_state: XdgActivationState::new::<Self>(&dh),
             layer_shell_state: WlrLayerShellState::new::<Self>(&dh),
             _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
             _fractional_scale_state: FractionalScaleManagerState::new::<Self>(&dh),
@@ -190,7 +204,7 @@ impl Winux {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let layer = |levels| {
+        let layer = |levels: &[Layer]| {
             self.layer_surface_under(levels, pos).map(|(_, surface, location)| (surface, location))
         };
         let window = || {
@@ -199,9 +213,8 @@ impl Winux {
                 window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)?;
             Some((surface, (offset + location).to_f64()))
         };
-        layer([Layer::Overlay, Layer::Top])
-            .or_else(window)
-            .or_else(|| layer([Layer::Bottom, Layer::Background]))
+        let (front, back) = self.layers();
+        layer(front).or_else(window).or_else(|| layer(back))
     }
 }
 

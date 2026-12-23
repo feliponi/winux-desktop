@@ -19,8 +19,12 @@ struct MoveGrab {
 
 impl Winux {
     pub fn start_move(&mut self, id: WindowId, start_data: GrabStartData<Self>, serial: Serial) {
+        if self.stack.is_fullscreen(id) {
+            return;
+        }
         if let (Some(pointer), Some(start)) = (self.seat.get_pointer(), self.stack.geometry(id)) {
             pointer.set_grab(self, MoveGrab { start_data, id, start }, serial, Focus::Clear);
+            self.set_cursor_icon(CursorIcon::Move);
         }
     }
 }
@@ -55,12 +59,16 @@ impl PointerGrab<Winux> for MoveGrab {
         } else {
             let delta = delta.to_i32_round::<i32>();
             let moved = Rect { x: self.start.x + delta.x, y: self.start.y + delta.y, ..current };
-            data.stack.set_geometry(self.id, moved.keep_reachable(data.work_area));
+            data.stack.set_geometry(self.id, moved.keep_reachable(data.screen.work_area));
         }
         data.sync_layout();
     }
 
     forward_other_events!();
 
-    fn unset(&mut self, _data: &mut Winux) {}
+    fn unset(&mut self, data: &mut Winux) {
+        data.set_cursor_icon(CursorIcon::Default);
+        // The application under the pointer chooses the shape again.
+        data.sync_layout();
+    }
 }

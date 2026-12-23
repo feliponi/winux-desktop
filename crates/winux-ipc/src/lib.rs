@@ -16,13 +16,27 @@ pub const SOCKET: &str = "WINUX_SOCKET";
 #[serde(tag = "event", rename_all = "kebab-case")]
 pub enum Event {
     /// The key for the Start menu was pressed. `output` is the name of the screen to use.
-    ToggleStart { output: String },
+    ToggleStart {
+        output: String,
+    },
     /// The user is choosing a window. Sent again after every change.
-    Switcher { windows: Vec<SwitcherWindow>, selected: usize, output: String },
+    Switcher {
+        windows: Vec<SwitcherWindow>,
+        selected: usize,
+        output: String,
+    },
     /// The choice was made or given up.
     SwitcherClosed,
     /// A key for the brightness of the screen was pressed.
-    Brightness { up: bool },
+    Brightness {
+        up: bool,
+    },
+    Volume {
+        up: bool,
+    },
+    Mute {
+        microphone: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

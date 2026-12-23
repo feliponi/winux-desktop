@@ -33,6 +33,12 @@ pub enum Action {
     Brightness {
         up: bool,
     },
+    Volume {
+        up: bool,
+    },
+    Mute {
+        microphone: bool,
+    },
     /// Keeps a key from applications.
     Nothing,
 }
@@ -42,10 +48,8 @@ pub enum Action {
 /// The host desktop captures the Super key, so the nested compositor uses Alt instead, and
 /// Alt+Shift for windows.
 pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
-    match key {
-        Keysym::XF86_MonBrightnessUp => return Some(Action::Brightness { up: true }),
-        Keysym::XF86_MonBrightnessDown => return Some(Action::Brightness { up: false }),
-        _ => {}
+    if let Some(action) = device_action(key) {
+        return Some(action);
     }
     if mods == (Mods { alt: true, ..Mods::default() }) {
         return match key {
@@ -64,6 +68,19 @@ pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
         Keysym::u => Action::Unminimize,
         Keysym::j => Action::FocusNext,
         Keysym::e => Action::Quit,
+        _ => return None,
+    })
+}
+
+/// Keys for the computer itself, whatever else is pressed.
+fn device_action(key: Keysym) -> Option<Action> {
+    Some(match key {
+        Keysym::XF86_MonBrightnessUp => Action::Brightness { up: true },
+        Keysym::XF86_MonBrightnessDown => Action::Brightness { up: false },
+        Keysym::XF86_AudioRaiseVolume => Action::Volume { up: true },
+        Keysym::XF86_AudioLowerVolume => Action::Volume { up: false },
+        Keysym::XF86_AudioMute => Action::Mute { microphone: false },
+        Keysym::XF86_AudioMicMute => Action::Mute { microphone: true },
         _ => return None,
     })
 }
@@ -129,10 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn brightness_keys_work_with_any_modifiers() {
+    fn device_keys_work_with_any_modifiers() {
         for mods in [Mods::default(), ALT_SHIFT] {
             let action = action_for(mods, Keysym::XF86_MonBrightnessDown);
             assert_eq!(action, Some(Action::Brightness { up: false }));
+            let action = action_for(mods, Keysym::XF86_AudioMute);
+            assert_eq!(action, Some(Action::Mute { microphone: false }));
         }
     }
 

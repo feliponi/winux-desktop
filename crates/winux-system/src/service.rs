@@ -1,14 +1,12 @@
 //! Keeps up with a service that may be missing, crash or start late.
 
-use std::{convert::Infallible, time::Duration};
+use std::convert::Infallible;
 
 use futures_util::StreamExt;
 use tokio::time::{Instant, sleep};
 use zbus::{Connection, fdo::DBusProxy, names::WellKnownName};
 
-/// How long to wait before asking a service again that is there but gave an error. Doubles each time.
-const SHORTEST_PAUSE: Duration = Duration::from_secs(1);
-const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+use crate::pause::Pause;
 
 /// Runs `watch` whenever the service `name` is there, and starts it again if the service restarts.
 ///
@@ -55,20 +53,17 @@ async fn keep_watching<T>(
     report: &impl Fn(Option<T>),
     watch: &impl AsyncFn(&Connection, &dyn Fn(T)) -> zbus::Result<()>,
 ) -> Infallible {
-    let mut pause = SHORTEST_PAUSE;
+    let mut pause = Pause::default();
     loop {
         let start = Instant::now();
         let result = watch(bus, &|state| report(Some(state))).await;
         report(None);
-        if start.elapsed() > LONGEST_PAUSE {
-            pause = SHORTEST_PAUSE;
-        }
+        let pause = pause.next(start.elapsed());
         match result {
             Ok(()) => tracing::debug!("{name} has no more to say, asking again in {pause:?}"),
             Err(err) => tracing::warn!("{name} failed, trying again in {pause:?}: {err}"),
         }
         sleep(pause).await;
-        pause = (pause * 2).min(LONGEST_PAUSE);
     }
 }
 

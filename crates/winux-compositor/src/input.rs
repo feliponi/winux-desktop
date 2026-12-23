@@ -129,6 +129,8 @@ impl Winux {
                 | Action::Switch { .. }
                 | Action::CancelSwitch
                 | Action::Brightness { .. }
+                | Action::Volume { .. }
+                | Action::Mute { .. }
         ) {
             self.dismiss_menu();
         }
@@ -159,6 +161,10 @@ impl Winux {
             }
             Action::Brightness { up } => {
                 self.tell_interface(&winux_ipc::Event::Brightness { up });
+            }
+            Action::Volume { up } => self.tell_interface(&winux_ipc::Event::Volume { up }),
+            Action::Mute { microphone } => {
+                self.tell_interface(&winux_ipc::Event::Mute { microphone });
             }
             Action::Switch { back } => self.switch(back),
             Action::CancelSwitch => self.cancel_switch(),

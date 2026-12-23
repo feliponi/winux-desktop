@@ -34,7 +34,7 @@ Simulated with `apt-get -s`:
 `libgbm-dev` is needed only to run on real hardware (DRM/KMS). Phase 1 therefore starts with the
 nested set, and the graphics upgrade becomes a separate decision.
 
-Nested set: `rustup pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev mold weston foot`
+Nested set: `rustup pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold weston foot`
 
 ## 2. Ecosystem
 

@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::{cell::Cell, time::Duration};
 
 use tokio::time::timeout;
 use zbus::{interface, proxy};
@@ -90,7 +90,7 @@ async fn a_service_with_an_error_is_asked_again_after_a_pause() {
     let start = Instant::now();
     beside(&bus, watch, async |mut states| states.expect(Some(7)).await).await;
     assert_eq!(tries.get(), 2);
-    assert!(start.elapsed() >= SHORTEST_PAUSE);
+    assert!(start.elapsed() >= crate::pause::SHORTEST);
 }
 
 #[tokio::test]

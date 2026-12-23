@@ -2,7 +2,7 @@
 
 use iced::{
     Background, Border, Color, Shadow, Vector,
-    widget::{button, container, text_input},
+    widget::{button, container, slider, text_input},
 };
 
 pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
@@ -47,6 +47,23 @@ pub fn choice(selected: bool) -> impl Fn(&iced::Theme) -> container::Style {
             radius: 6.0.into(),
         },
         ..container::Style::default()
+    }
+}
+
+pub fn level(_: &iced::Theme, status: slider::Status) -> slider::Style {
+    let radius = if status == slider::Status::Active { 7.0 } else { 8.0 };
+    slider::Style {
+        rail: slider::Rail {
+            backgrounds: (Background::Color(ACCENT), Background::Color(LINE)),
+            width: 4.0,
+            border: Border { radius: 2.0.into(), ..Border::default() },
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle { radius },
+            background: Background::Color(ACCENT),
+            border_width: 3.0,
+            border_color: Color::WHITE,
+        },
     }
 }
 

@@ -32,7 +32,7 @@ Currently tested on Ubuntu 26.04 with Rust installed through [rustup](https://ru
 
 ```bash
 sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
-  libegl-dev libgles-dev mold xwayland foot
+  libegl-dev libgles-dev libpulse-dev mold xwayland foot
 ```
 
 ### Build

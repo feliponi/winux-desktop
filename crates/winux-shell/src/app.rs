@@ -492,17 +492,21 @@ impl Shell {
     }
 
     fn pin(&mut self, id: String, pinned: bool) {
-        // Applications of the default settings that are not installed are not worth writing down.
-        let apps = &self.apps;
+        let is_installed = |id: &str| self.apps.iter().any(|app| app.id == id);
+        if let Some(path) = &self.config_path {
+            match winux_config::save_pin(path, &id, pinned, is_installed) {
+                Ok(list) => {
+                    self.config.taskbar.pinned = list;
+                    return;
+                }
+                Err(err) => tracing::error!("could not save {}: {err}", path.display()),
+            }
+        }
+        // It cannot be saved, but holds until the interface ends.
         let list = &mut self.config.taskbar.pinned;
-        list.retain(|other| *other != id && apps.iter().any(|app| app.id == *other));
+        list.retain(|other| *other != id);
         if pinned {
             list.push(id);
-        }
-        if let Some(path) = &self.config_path
-            && let Err(err) = winux_config::save_pinned(path, list)
-        {
-            tracing::error!("could not save {}: {err}", path.display());
         }
     }
 }

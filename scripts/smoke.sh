@@ -292,6 +292,60 @@ case_outputs_drag() {
         expect "a taskbar on the first screen only" '[ "$(pixel target/smoke/case_outputs_drag.ppm 10 770)" = eef2f8 ] && [ "$(pixel target/smoke/case_outputs_drag.ppm 910 770)" != eef2f8 ]'
 }
 
+# The interface crashes: programs it started stay open, switching still works, and it comes back.
+case_shell_crash() {
+    local settings; settings=$(shell_with "$1" "$PINNED"); settings=${settings% *}
+    run "$1" --command "$settings scripts/run-shell.sh & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '684 776')
+3500 state
+3600 run pkill -9 -P \$(pgrep -P \$(pgrep -d, -P \$PPID) -f run-shell)
+3750 key alt+q
+3850 state
+3900 screenshot target/smoke/case_shell_crash.ppm
+6000 state
+6100 screenshot target/smoke/case_shell_crash2.ppm
+$(click 6200 '684 776')
+6900 state")" || return 1
+    grep -q 'run-shell: .* status 137' "$1" || { echo "the interface did not crash"; return 1; }
+    local order; order=$(grep -o 'layout app_id=.*focused=true' "$1" | grep -oi 'app_id=[a-z]*' | cut -d= -f2 | paste -sd' ')
+    [ "$order" = "Alacritty foot foot Alacritty" ] || { echo "focus went $order"; return 1; }
+    [ "$(pixel target/smoke/case_shell_crash.ppm 10 770)" != eef2f8 ] && [ "$(pixel target/smoke/case_shell_crash2.ppm 10 770)" = eef2f8 ] ||
+        { echo "the taskbar did not go and come back"; return 1; }
+}
+
+# Start is in front of a fullscreen window: it must not take the keyboard without being seen.
+case_start_fullscreen() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+"2000 key f11
+2600 key alt+s
+3100 screenshot target/smoke/case_start_fullscreen.ppm
+3200 key esc
+3600 state")" || return 1
+    [ "$(pixel target/smoke/case_start_fullscreen.ppm 340 30)" = eef2f8 ] || { echo "the menu cannot be seen"; return 1; }
+    layout "$1" 1 && expect "the keyboard back on the fullscreen window" '[ $h$keyboard = 800true ]'
+}
+
+# Alt+S while another program's menu holds the keyboard: that menu closes and Start can be used.
+case_start_over_menu() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & $BAR & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '300 20')
+2600 key alt+s
+3200 key esc
+3700 state")" || return 1
+    has "$1" "bar: popup shown" && has "$1" "bar: popup done" && has "$1" "start closed" &&
+        layout "$1" 1 && expect "the keyboard on the window" '[ $keyboard = true ]'
+}
+
+# Malformed names of X11 windows harm neither the compositor nor the interface.
+case_x11_bad_titles() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec python3 tests/clients/x11_titles.py" --input-script "$(script "$1" \
+"3500 state
+3600 key alt+q
+4000 screenshot target/smoke/case_x11_bad_titles.ppm")" || return 1
+    has "$1" "titles: long title set" && has "$1" "layout app_id=Oddclient x=" || return 1
+    [ "$(pixel target/smoke/case_x11_bad_titles.ppm 10 770)" = eef2f8 ] || { echo "the interface is gone"; return 1; }
+}
+
 case_taskbar_list() {
     run "$1" --command "$(shell_with "$1" "$PINNED") & foot & exec foot" --input-script "$(script "$1" \
 "$(click 2000 '640 776')

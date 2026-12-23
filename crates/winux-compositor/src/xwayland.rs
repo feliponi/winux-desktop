@@ -201,7 +201,7 @@ impl XwmHandler for Winux {
                 if let Some(id) = self.id_for_x11(&surface)
                     && let Some(managed) = self.windows.get_mut(&id)
                 {
-                    managed.app_id = surface.class();
+                    managed.app_id = crate::windows::cleaned(surface.class());
                     self.sync_taskbars();
                 }
             }

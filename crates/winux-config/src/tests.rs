@@ -42,26 +42,39 @@ fn mistakes_are_reported_with_their_place() {
     assert!(Config::load(&file("color", Some("[wallpaper]\ncolor = \"#12é45\"\n"))).is_err());
 }
 
+/// Every program is installed except `gone`.
+fn installed(id: &str) -> bool {
+    id != "gone"
+}
+
 #[test]
 fn pinning_keeps_the_rest_of_the_file() {
-    let text = "# mine\n[taskbar]\nalignment = \"left\" # not centered\n";
+    let text =
+        "# mine\n[taskbar]\nalignment = \"left\" # not centered\npinned = [\"gone\", \"a\"]\n";
     let path = file("pinning", Some(text));
-    save_pinned(&path, &["a".into(), "b".into()]).unwrap();
+    assert_eq!(save_pin(&path, "b", true, installed).unwrap(), ["gone", "a", "b"]);
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.starts_with(text), "{saved}");
-    assert_eq!(Config::load(&path).unwrap().taskbar.pinned, ["a", "b"]);
+    assert!(
+        saved.starts_with("# mine\n[taskbar]\nalignment = \"left\" # not centered\n"),
+        "{saved}"
+    );
+    assert_eq!(save_pin(&path, "a", false, installed).unwrap(), ["gone", "b"]);
+    assert_eq!(Config::load(&path).unwrap().taskbar.pinned, ["gone", "b"]);
 }
 
 #[test]
-fn pinning_creates_the_file() {
+fn pinning_starts_from_the_installed_defaults() {
     let path = file("create", None);
-    save_pinned(&path, &["a".into()]).unwrap();
-    assert_eq!(Config::load(&path).unwrap().taskbar.pinned, ["a"]);
+    let pinned = save_pin(&path, "a", true, |id| id == "firefox" || id == "a").unwrap();
+    assert_eq!(pinned, ["firefox", "a"]);
+    assert_eq!(Config::load(&path).unwrap().taskbar.pinned, pinned);
 }
 
 #[test]
-fn pinning_does_not_overwrite_a_broken_file() {
-    let path = file("broken", Some("[taskbar\n"));
-    assert!(save_pinned(&path, &["a".into()]).is_err());
-    assert_eq!(fs::read_to_string(&path).unwrap(), "[taskbar\n");
+fn pinning_does_not_overwrite_a_file_with_a_mistake() {
+    for text in ["[taskbar\n", "[taskbar]\npinned = [\"mine\"]\nalignment = \"middle\"\n"] {
+        let path = file("broken", Some(text));
+        assert!(save_pin(&path, "a", true, installed).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
 }

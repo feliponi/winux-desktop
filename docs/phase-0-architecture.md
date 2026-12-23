@@ -112,7 +112,8 @@ without a display. Crates are created in the phase that needs them.
 
 - Compositor: GLES, damage tracking, no redraw when idle, direct scanout for full-screen windows.
 - Mica effect: blur the wallpaper **once** and cache it. No live blur by default.
-- Shell: Iced with its CPU renderer (tiny-skia), chosen from [measurements](phase-1-results.md).
+- Shell: Iced with its GPU renderer (wgpu). [Phase 1](phase-1-results.md) chose the CPU renderer, but in
+  Phase 2 moving a whole menu took it 33 ms per frame at 2560x1600, against 8 ms on the GPU.
 
 ### XWayland
 
@@ -125,7 +126,7 @@ Satellite remains the fallback if maintaining this proves too costly.
 | # | Risk | Response |
 |---|---|---|
 | 1 | **Title bars will not be uniform.** GNOME-style and many browser windows draw their own | Draw Windows-style bars where applications allow it. Offer snap layouts through Super+Z and screen-edge dragging, not only by hovering maximize |
-| 2 | ~~Iced shell memory or popup behaviour is inadequate~~ Settled in Phase 1: 16 MiB with the menu open, see [results](phase-1-results.md). Open: smooth animation with the CPU renderer | Measure one animation early in Phase 2. Fallback: the GPU renderer, one cargo feature |
+| 2 | ~~Iced shell memory or popup behaviour is inadequate~~ Settled in Phase 1: 16 MiB with the menu open, see [results](phase-1-results.md). Animation was too slow with the CPU renderer | Settled in Phase 2: the GPU renderer, at the cost of more memory; see [results](phase-2-results.md) |
 | 3 | Scope: a desktop is years of work for one person | Each phase ends in something usable; no phase starts before its predecessor's exit test passes |
 | 4 | Screen sharing and screenshots need a portal backend | Planned in Phase 3 |
 | 5 | Smithay API churn; new `iced_exwlshell` versions need a newer Rust than the pinned 1.93.1 | Pinned versions; Smithay types stay out of `winux-wm`; update the compiler deliberately |

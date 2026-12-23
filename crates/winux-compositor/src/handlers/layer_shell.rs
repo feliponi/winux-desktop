@@ -130,10 +130,12 @@ impl Winux {
         })
     }
 
-    /// The layer surface that should have the keyboard instead of a window, if any.
+    /// The layer surface that should have the keyboard instead of a window, if any. One behind a
+    /// fullscreen window cannot be seen, so it does not get it.
     pub fn keyboard_layer(&self) -> Option<LayerSurface> {
         let layers = |level| {
-            self.displays.iter().flat_map(move |display| {
+            let visible = move |display: &&Display| self.layers(display).0.contains(&level);
+            self.displays.iter().filter(visible).flat_map(move |display| {
                 let map = layer_map_for_output(&display.output);
                 map.layers_on(level).rev().cloned().collect::<Vec<_>>()
             })
@@ -143,7 +145,10 @@ impl Winux {
         });
         let clicked = self.clicked_layer.as_ref().filter(|clicked| {
             clicked.can_receive_keyboard_focus()
-                && self.layer_for_surface(clicked.wl_surface()).is_some()
+                && self.displays.iter().any(|display| {
+                    layer_map_for_output(&display.output).layers().any(|layer| layer == *clicked)
+                        && (clicked.layer() == Layer::Overlay || !self.stack.is_covered(display.id))
+                })
         });
         exclusive.or(clicked.cloned())
     }

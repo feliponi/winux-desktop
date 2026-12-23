@@ -26,3 +26,5 @@ debug = false
 [profile.dev.package.smithay]
 opt-level = 1
 debug = false
+# It calculates with sizes that clients choose; a mad one must not end the session.
+overflow-checks = false

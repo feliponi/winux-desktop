@@ -85,11 +85,20 @@ pub struct Managed {
     resizing: bool,
 }
 
+/// Makes a name given by an application safe to pass on. Wayland cannot send NUL, which X11 allows,
+/// and disconnects the receiver of a message above 4 KiB.
+pub fn cleaned(mut name: String) -> String {
+    const LONGEST: usize = 1024;
+    let end = name.find('\0').unwrap_or(name.len()).min(LONGEST);
+    name.truncate(name.floor_char_boundary(end));
+    name
+}
+
 impl Managed {
     pub fn title(&self) -> String {
         match self.window.underlying_surface() {
-            WindowSurface::Wayland(toplevel) => title(toplevel),
-            WindowSurface::X11(surface) => surface.title(),
+            WindowSurface::Wayland(toplevel) => cleaned(title(toplevel)),
+            WindowSurface::X11(surface) => cleaned(surface.title()),
         }
     }
 
@@ -185,8 +194,8 @@ impl Winux {
     /// Takes charge of a window that is ready to be shown.
     pub fn add_window(&mut self, window: Window, maximize: bool, fullscreen: bool) {
         let (app_id, kind) = match window.x11_surface() {
-            Some(surface) => (surface.class(), " x11"),
-            None => (app_id(&window), ""),
+            Some(surface) => (cleaned(surface.class()), " x11"),
+            None => (cleaned(app_id(&window)), ""),
         };
         tracing::info!("window mapped app_id={app_id}{kind}");
         let id = WindowId(self.next_window_id);

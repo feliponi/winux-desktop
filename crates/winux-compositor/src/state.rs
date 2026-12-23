@@ -3,10 +3,11 @@
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
+    os::unix::net::UnixListener,
     path::Path,
     process::Command,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -18,7 +19,9 @@ use smithay::{
     input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
     reexports::{
         calloop::{
-            EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic,
+            EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction,
+            generic::Generic,
+            timer::{TimeoutAction, Timer},
         },
         wayland_server::{
             self, DisplayHandle,
@@ -278,16 +281,41 @@ fn listen_ipc(
     let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
     let name = format!("winux-{}.sock", wayland.to_string_lossy());
     let server = winux_ipc::Server::bind(Path::new(&dir).join(name))?;
-    event_loop.handle().insert_source(
-        Generic::new(server.listener().try_clone()?, Interest::READ, Mode::Level),
-        |_, _, state| {
-            if let Some(ipc) = &mut state.ipc {
-                ipc.accept();
-            }
-            Ok(PostAction::Continue)
-        },
-    )?;
+    watch_ipc(&event_loop.handle(), server.listener().try_clone()?)?;
     Ok(server)
+}
+
+/// Lets in whoever connects to the socket. If that fails, for example for want of file descriptors,
+/// waits a while: the listener would report the same connection again at once, without end.
+fn watch_ipc(
+    handle: &LoopHandle<'static, Winux>,
+    listener: UnixListener,
+) -> Result<(), Box<dyn std::error::Error>> {
+    const PAUSE: Duration = Duration::from_secs(1);
+    let source = Generic::new(listener.try_clone()?, Interest::READ, Mode::Level);
+    handle.insert_source(source, move |_, _, state| {
+        let Some(Err(err)) = state.ipc.as_mut().map(|ipc| ipc.accept()) else {
+            return Ok(PostAction::Continue);
+        };
+        tracing::warn!(%err, "the interface cannot connect for now");
+        let listener = listener.try_clone();
+        let retry = move |_, _: &mut (), state: &mut Winux| {
+            let result = match &listener {
+                Ok(listener) => listener.try_clone().map_err(Into::into),
+                Err(err) => Err(err.to_string().into()),
+            };
+            if let Err(err) = result.and_then(|listener| watch_ipc(&state.loop_handle, listener)) {
+                tracing::error!(%err, "the interface cannot connect any more");
+            }
+            TimeoutAction::Drop
+        };
+        let timer = Timer::from_duration(PAUSE);
+        if let Err(err) = state.loop_handle.insert_source(timer, retry) {
+            tracing::error!(%err, "the interface cannot connect any more");
+        }
+        Ok(PostAction::Remove)
+    })?;
+    Ok(())
 }
 
 #[derive(Default)]

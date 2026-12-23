@@ -63,6 +63,7 @@ impl Winux {
     }
 
     fn remove_display(&mut self, Display { output, global, .. }: Display) {
+        self.dismiss_menu();
         let mut map = layer_map_for_output(&output);
         for layer in map.layers().cloned().collect::<Vec<_>>() {
             layer.layer_surface().send_close();

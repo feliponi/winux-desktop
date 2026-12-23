@@ -4,13 +4,8 @@ use std::{fs, path::Path, process::Command};
 
 use iced::widget::image::Handle;
 use image::{DynamicImage, ImageReader, RgbaImage, imageops::FilterType};
-use resvg::{
-    tiny_skia::{Pixmap, Transform},
-    usvg::{Options, Tree},
-};
-
-/// In pixels: sharp at the sizes we show on screens with a scale of up to two.
-const SIZE: u32 = 64;
+pub use winux_ui::symbol;
+use winux_ui::{SIZE, from_svg};
 
 /// Our own Start symbol: overlapping waves in the form of a W.
 const START: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
@@ -34,9 +29,18 @@ pub fn theme() -> String {
         .unwrap_or_else(|| "hicolor".into())
 }
 
+/// The icon of our own settings application, until it is installed like others.
+pub const SETTINGS: &str = "org.winux.Settings";
+
+pub const GEAR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<path d="M32 5 V16 M32 48 V59 M5 32 H16 M48 32 H59 M13 13 L21 21 M43 43 L51 51 M13 51 L21 43 M43 21 L51 13" stroke="#4a5563" stroke-width="9" stroke-linecap="round"/>
+<circle cx="32" cy="32" r="15" fill="#eef2f8" stroke="#4a5563" stroke-width="9"/></svg>"##;
+
 /// Finds and decodes an icon. Slow, so not for the interface's own thread.
 pub fn load(name: &str, theme: &str) -> Option<Handle> {
-    let path = winux_apps::find_icon(name, SIZE as u16, theme)?;
+    let Some(path) = winux_apps::find_icon(name, SIZE as u16, theme) else {
+        return if name == SETTINGS { symbol(GEAR) } else { None };
+    };
     let icon = if path.extension().is_some_and(|extension| extension == "svg") {
         fs::read(&path).ok().and_then(|data| from_svg(&data))
     } else {
@@ -61,27 +65,6 @@ pub fn from_pixels(width: u32, height: u32, pixels: Vec<u8>) -> Option<Handle> {
 fn shrink(picture: &DynamicImage) -> Handle {
     let pixels = picture.resize(SIZE, SIZE, FilterType::CatmullRom).into_rgba8();
     Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw())
-}
-
-/// Draws one of our own symbols.
-pub fn symbol(svg: &str) -> Option<Handle> {
-    from_svg(svg.as_bytes())
-}
-
-fn from_svg(data: &[u8]) -> Option<Handle> {
-    let tree = Tree::from_data(data, &Options::default()).ok()?;
-    let size = tree.size();
-    let scale = SIZE as f32 / size.width().max(size.height());
-    let mut pixels = Pixmap::new(SIZE, SIZE)?;
-    let (x, y) = (size.width() * scale, size.height() * scale);
-    let transform = Transform::from_scale(scale, scale)
-        .post_translate((SIZE as f32 - x) / 2.0, (SIZE as f32 - y) / 2.0);
-    resvg::render(&tree, transform, &mut pixels.as_mut());
-    let straight = pixels.pixels().iter().flat_map(|pixel| {
-        let color = pixel.demultiply();
-        [color.red(), color.green(), color.blue(), color.alpha()]
-    });
-    Some(Handle::from_rgba(SIZE, SIZE, straight.collect::<Vec<u8>>()))
 }
 
 #[cfg(test)]

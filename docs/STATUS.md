@@ -22,7 +22,7 @@ Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished ste
 
 ### Session tests
 
-All 64 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 66 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -34,7 +34,7 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
 Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
-step 8.
+step 9.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
@@ -52,8 +52,8 @@ Phase 1b and needs a plan of its own.
 | 5. Bluetooth: symbol and a menu to connect paired devices, turn off | Done with a fake service; to be checked on the MacBook |
 | 6. Quick settings: a panel with switches, volume and brightness, by its symbol or Alt+A | Done with fake services |
 | 7. Notifications: banners with buttons, a panel at the clock, do not disturb | Done; to be checked with everyday programs on the MacBook |
-| 8. `winux-settings` | Next |
-| 9. Closing | Not started |
+| 8. `winux-settings`: wallpaper, taskbar, sound, network, about | Done with fake services |
+| 9. Closing | Next |
 
 Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling
@@ -76,6 +76,12 @@ MacBook, check that browsers still know their saved passwords (GNOME keyring), t
 without delay (portals), and that Nautilus opens inside Winux. Without `dbus-daemon` or `setpriv`, programs
 use the bus of the host, and its desktop shows the notifications. Do not disturb and the list of
 notifications are forgotten when the interface ends. What notifications say is never logged.
+
+`winux-settings [page]` opens from the gear in quick settings, or from Start. It is a program of its own, so
+it costs nothing while it is closed. It writes the settings file, and the interface watches that file
+(inotify) and takes changes over at once, also those made in an editor. While the file has a mistake,
+the last good settings stay in use. The controls it shares with the interface are in `winux-ui`. Until
+Winux is installed with a `.desktop` file, the interface looks for the program beside its own.
 
 The controls are real, even in a nested session. Tests must use a bus of their own: set
 `DBUS_SYSTEM_BUS_ADDRESS` and `PULSE_SERVER`, or they change the settings of the computer.

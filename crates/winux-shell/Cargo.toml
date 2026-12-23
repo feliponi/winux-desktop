@@ -17,10 +17,10 @@ winux-apps = { path = "../winux-apps" }
 winux-config = { path = "../winux-config" }
 winux-ipc = { path = "../winux-ipc" }
 winux-system = { path = "../winux-system" }
+winux-ui = { path = "../winux-ui" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 iced = { version = "0.14", default-features = false, features = ["image-without-codecs", "tokio", "wayland", "wgpu"] }
 # Newer versions need a newer Rust than the pinned one.
 iced_exwlshell = { version = "=0.20.1", default-features = false, features = ["macros"] }
 iced_runtime = { version = "0.14", default-features = false }
-resvg = { version = "0.50", default-features = false }
 tokio = { version = "1", features = ["rt", "time"] }

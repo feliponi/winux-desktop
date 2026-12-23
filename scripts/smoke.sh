@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
@@ -52,7 +52,7 @@ shell_with() {
     local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
     local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
-    echo "$system RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
+    echo "$system RUST_LOG=warn,sctk_adwaita=off,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
 }
 
 case_wallpaper() {
@@ -430,20 +430,20 @@ case_quick() {
 4200 screenshot target/smoke/case_quick_closed.ppm
 4300 state
 $(click 4400 '983 776')
-$(click 5000 '1000 538')
-$(click 5200 '1160 538')
-$(click 5400 '1000 602')
-$(click 5600 '1155 704')
+$(click 5000 '1000 502')
+$(click 5200 '1160 502')
+$(click 5400 '1000 566')
+$(click 5600 '1155 668')
 6200 screenshot target/smoke/case_quick_mouse.ppm
 $(click 6300 '983 776')
 6900 screenshot target/smoke/case_quick_again.ppm
 $(click 7000 '983 776')
-$(click 7700 '1080 538')
+$(click 7700 '1080 502')
 8400 screenshot target/smoke/case_quick_network.ppm")" || return 1
     local change; for change in 'Network.*enabled: false' 'Bluetooth\(.*enabled: false' '"microphone".*muted: true' 'Brightness\(Some\(7[0-9]\)\)'; do
         grep -qE "system .*$change" "$1" || { echo "missing in log: $change"; return 1; }
     done
-    [ "$(pixel target/smoke/case_quick_again.ppm 1100 640)" != eef2f8 ] || { echo "the symbol does not close it"; return 1; }
+    [ "$(pixel target/smoke/case_quick_again.ppm 1100 646)" != eef2f8 ] || { echo "the symbol does not close it"; return 1; }
     [ "$(pixel target/smoke/case_quick_network.ppm 1100 400)" = eef2f8 ] || { echo "no network panel"; return 1; }
     layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
 }
@@ -472,6 +472,55 @@ $(click 5600 '1230 235')
     ! grep -q 'lunch' "$1" || { echo "the text is in the log"; return 1; }
     local places; places=$(for y in 500 632; do pixel target/smoke/case_notifications.ppm 1100 $y; pixel target/smoke/case_notifications_quiet.ppm 1100 $y; done | paste -sd' ')
     [[ "$places" =~ ^eef2f8\ [^e]*\ eef2f8\ eef2f8$ ]] || { echo "banners: $places"; return 1; }
+}
+
+# The settings application, whose changes the interface takes over at once.
+case_settings() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
+    mkdir -p "$dir/Pictures"
+    # A red picture.
+    python3 -I -c 'import struct, sys, zlib
+part = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+size = struct.pack(">2I5B", 32, 20, 8, 2, 0, 0, 0)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", size) + part(b"IDAT", zlib.compress((b"\0" + b"\xc0\x20\x20" * 32) * 20)) + part(b"IEND", b""))' "$dir/Pictures/red.png"
+    run "$1" --command "$(shell_with "$1" "# mine
+$PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings" --input-script "$(script "$1" \
+"2500 screenshot target/smoke/case_settings.ppm
+$(click 2600 '270 285')
+3600 screenshot target/smoke/case_settings_picture.ppm
+$(click 3700 '452 131')
+4700 screenshot target/smoke/case_settings_color.ppm
+$(click 4800 '100 90')
+$(click 5200 '300 168')
+6000 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
+    local colors; colors=$(for name in "" _picture _color; do pixel target/smoke/case_settings$name.ppm 1270 10; done | paste -sd' ')
+    [[ "$colors" =~ ^2[0-9a-f]{5}\ c02020\ [ab][0-9a-f]{5}$ ]] || { echo "wallpaper: $colors"; return 1; }
+    [ "$(pixel target/smoke/case_settings.ppm 24 776)" = eef2f8 ] && [ "$(pixel target/smoke/case_settings_taskbar.ppm 22 772)" != eef2f8 ] || { echo "the taskbar did not move"; return 1; }
+    grep -qx '# mine' "$dir/winux/config.toml" && grep -q 'alignment = "left"' "$dir/winux/config.toml" && ! grep -q image "$dir/winux/config.toml" || { echo "the file: $(cat "$dir/winux/config.toml")"; return 1; }
+}
+
+# The settings application opened from quick settings, with sound and network.
+case_settings_system() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 key alt+a
+$(click 3500 '1236 710')
+5200 state
+$(click 5300 '100 158')
+5900 screenshot target/smoke/case_settings_sound.ppm
+$(click 6000 '100 194')
+6600 screenshot target/smoke/case_settings_network.ppm
+$(click 6700 '400 217')
+$(type 7000 cassette)
+7500 key enter
+8700 screenshot target/smoke/case_settings_connected.ppm
+$(click 8800 '100 230')
+9300 screenshot target/smoke/case_settings_about.ppm
+$(click 9400 '870 48')
+10100 state")" || return 1
+    layout "$1" 2 && [ $focused = true ] && [ $w = 860 ] || { echo "the window did not open"; return 1; }
+    [ "$(grep -c 'layout app_id=org.winux.Settings' "$1")" = 1 ] || { echo "the window did not close"; return 1; }
+    has "$1" 'name: "Home", strength: 3, security: Password, known: true, link: Connected' || return 1
+    ! grep -q cassette "$1" || { echo "the password is in the log"; return 1; }
 }
 
 # run-shell.sh must not enter a later session whose socket has the same name.

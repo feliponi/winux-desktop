@@ -8,7 +8,7 @@ use iced::{
 pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
 pub const ACCENT: Color = Color::from_rgb8(0x0a, 0x5f, 0xb4);
 pub const FAINT: Color = Color::from_rgb8(0x8a, 0x8a, 0x8a);
-const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
+pub const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
 /// The accent, thinned enough to write on.
 const LIGHT: Color = Color::from_rgb8(0xcf, 0xe2, 0xf5);
 const LINE: Color = Color::from_rgb8(0xcf, 0xd5, 0xde);
@@ -173,5 +173,33 @@ pub fn flat(selected: bool) -> impl Fn(&iced::Theme, button::Status) -> button::
             shadow: Shadow { color: Color::TRANSPARENT, offset: Vector::ZERO, blur_radius: 0.0 },
             snap: true,
         }
+    }
+}
+
+/// A group on a page.
+pub fn card(_: &iced::Theme) -> container::Style {
+    container::Style {
+        border: Border { color: LINE, width: 1.0, radius: 8.0.into() },
+        ..container::Style::default()
+    }
+}
+
+pub fn warning(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::from_rgb8(0xfd, 0xe7, 0xe4))),
+        border: Border {
+            color: Color::from_rgb8(0xc4, 0x2b, 0x1c),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+pub fn swatch([red, green, blue]: [u8; 3]) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(Color::from_rgb8(red, green, blue))),
+        border: Border { radius: 4.0.into(), ..Border::default() },
+        ..container::Style::default()
     }
 }

@@ -11,10 +11,9 @@ use iced_exwlshell::reexport::{
 use winux_apps::find_for_window;
 use winux_ipc::SwitcherWindow;
 
-use crate::{
-    app::{Bar, Message, Shell},
-    style,
-};
+use winux_ui::style;
+
+use crate::app::{Bar, Message, Shell};
 
 const TILE: (f32, f32) = (150.0, 116.0);
 const PADDING: f32 = 16.0;

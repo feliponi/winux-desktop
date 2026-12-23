@@ -13,12 +13,12 @@ use iced_exwlshell::reexport::{
 };
 use winux_system::notifications::{Event, Icon, Notification, Request};
 
+use winux_ui::{hint, style, switch};
+
 use crate::{
     app::{Bar, Message, Shell, close},
     icons,
     layout::BAR,
-    network::{hint, switch},
-    style,
 };
 
 const WIDTH: f32 = 360.0;

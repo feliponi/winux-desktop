@@ -1,0 +1,16 @@
+[package]
+name = "winux-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+iced = { version = "0.14", default-features = false, features = ["image-without-codecs", "tokio", "wayland", "wgpu"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+winux-apps = { path = "../winux-apps" }
+winux-config = { path = "../winux-config" }
+winux-system = { path = "../winux-system" }
+winux-ui = { path = "../winux-ui" }

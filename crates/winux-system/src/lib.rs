@@ -35,6 +35,14 @@ pub enum Update {
     Notification(notifications::Event),
 }
 
+/// What to be to other programs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Receive {
+    /// The one that shows notifications. There can be only one.
+    Notifications,
+    Nothing,
+}
+
 /// For changing things. Requests to what is not there have no effect.
 pub struct System {
     brightness: UnboundedSender<brightness::Change>,
@@ -81,7 +89,10 @@ impl System {
 ///
 /// `DBUS_SYSTEM_BUS_ADDRESS` chooses another bus, which tests need: the real services would change
 /// the settings of this computer. For sound the variable is `PULSE_SERVER`.
-pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<System> {
+pub fn start(
+    receive: Receive,
+    report: impl Fn(Update) + Clone + Send + 'static,
+) -> io::Result<System> {
     let report_sound = report.clone();
     let sound = sound::start(None, move |sound| report_sound(Update::Sound(sound)))?;
     let (brightness, mut brightness_changes) = unbounded_channel();
@@ -118,6 +129,9 @@ pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<Sys
             }
         };
         let programs = async {
+            if receive == Receive::Nothing {
+                return;
+            }
             let result = async {
                 let bus = Connection::session().await?;
                 let requests = &mut notification_requests;

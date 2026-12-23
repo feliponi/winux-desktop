@@ -4832,6 +4832,7 @@ dependencies = [
 name = "winux-config"
 version = "0.1.0"
 dependencies = [
+ "rustix 1.1.7",
  "serde",
  "toml_edit",
  "tracing",
@@ -4846,6 +4847,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "winux-settings"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "image",
+ "tracing",
+ "tracing-subscriber",
+ "winux-apps",
+ "winux-config",
+ "winux-system",
+ "winux-ui",
+]
+
+[[package]]
 name = "winux-shell"
 version = "0.1.0"
 dependencies = [
@@ -4854,7 +4869,6 @@ dependencies = [
  "iced_exwlshell",
  "iced_runtime",
  "image",
- "resvg",
  "rustix 1.1.7",
  "tokio",
  "tracing",
@@ -4866,6 +4880,7 @@ dependencies = [
  "winux-config",
  "winux-ipc",
  "winux-system",
+ "winux-ui",
 ]
 
 [[package]]
@@ -4877,6 +4892,15 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "winux-ui"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "resvg",
+ "winux-system",
 ]
 
 [[package]]

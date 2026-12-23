@@ -24,19 +24,22 @@ use winux_config::{Alignment, Config};
 use winux_system::{
     System, Update,
     bluetooth::{self, Bluetooth},
-    network::{self, Network, Password},
+    network::{self, Network},
     sound::{Kind, Request, Sound},
 };
 
+use winux_ui::{network::NetworkView, sound::SoundView};
+
 use crate::{
     bluetooth::BluetoothView,
+    icons::SETTINGS,
     layout::BAR,
-    network::{NetworkMenu, NetworkView},
+    network::NetworkMenu,
     notifications::{Action as NotificationAction, Notifications},
     quick::{QuickMenu, Symbols},
     recent,
     start::{self, Start},
-    status::{BatteryView, SoundView},
+    status::{self, BatteryView},
     switcher::Switcher,
     taskbar::{ItemMenu, Menu, Popup},
     tasks::{self, Click, Item, Window},
@@ -92,6 +95,8 @@ pub struct Bar {
 #[to_exwlshell_message]
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The settings file was changed.
+    Config(Config),
     Windows(Vec<Window>),
     Apps(Vec<App>),
     /// An icon was loaded, by its name.
@@ -110,10 +115,7 @@ pub enum Message {
     Network(network::Request),
     /// The network symbol in this taskbar was clicked.
     NetworkMenu(Id),
-    ChooseNetwork(String),
-    /// The password was changed.
-    Password(Password),
-    SubmitPassword,
+    NetworkPanel(winux_ui::network::Message),
     ScrollVolume(mouse::ScrollDelta),
     /// The loudspeaker in this taskbar was clicked.
     SoundMenu(Id),
@@ -183,6 +185,7 @@ impl Shell {
             shell.load_apps(),
             next_minute(),
             compositor(),
+            follow_settings(shell.config_path.clone()),
         ];
         (shell, Task::batch(tasks))
     }
@@ -209,7 +212,10 @@ impl Shell {
         let pinned = self.config.taskbar.pinned.clone();
         let mut loaded: Vec<String> = self.icons.keys().cloned().collect();
         std::thread::spawn(move || {
-            let apps = winux_apps::load();
+            let mut apps = winux_apps::load();
+            if apps.iter().all(|app| app.id != SETTINGS) {
+                apps.extend(settings_app());
+            }
             if sender.unbounded_send(Message::Apps(apps.clone())).is_err() {
                 return;
             }
@@ -233,6 +239,15 @@ impl Shell {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Config(config) => {
+                tracing::info!("the settings have changed");
+                let old = std::mem::replace(&mut self.config, config);
+                if old.wallpaper != self.config.wallpaper {
+                    self.control.set_wallpaper(self.config.wallpaper.clone());
+                }
+                // The buttons may move.
+                return Task::batch([self.close_popup(), self.refresh_items()]);
+            }
             Message::Windows(windows) => {
                 self.windows = windows;
                 return self.refresh_items();
@@ -275,24 +290,13 @@ impl Shell {
             Message::BluetoothMenu(bar) => return self.open_popup(bar, Menu::Bluetooth),
             Message::Network(request) => self.system.network(request),
             Message::NetworkMenu(bar) => return self.toggle_network(bar),
-            Message::ChooseNetwork(name) => {
-                let network = self.network.as_ref().and_then(|view| view.find(&name));
-                if let (Some(menu), Some(network)) = (&mut self.network_menu, network) {
-                    let (request, task) = menu.choose(network);
+            Message::NetworkPanel(message) => {
+                if let (Some(menu), Some(view)) = (&mut self.network_menu, &self.network) {
+                    let (request, task) = menu.form.update(view, message);
                     if let Some(request) = request {
                         self.system.network(request);
                     }
-                    return task;
-                }
-            }
-            Message::Password(password) => {
-                if let Some(menu) = &mut self.network_menu {
-                    menu.type_password(password);
-                }
-            }
-            Message::SubmitPassword => {
-                if let Some(request) = self.network_menu.as_mut().and_then(NetworkMenu::submit) {
-                    self.system.network(request);
+                    return task.map(Message::NetworkPanel);
                 }
             }
             Message::ScrollVolume(delta) => {
@@ -364,7 +368,7 @@ impl Shell {
         } else if let Some(start) = self.start.as_ref().filter(|start| start.id == id) {
             self.view_start(start)
         } else if let Some(menu) = self.network_menu.as_ref().filter(|menu| menu.id == id) {
-            let view = self.network.as_ref().map(|view| view.view_menu(menu));
+            let view = self.network.as_ref().map(|view| menu.view(view));
             view.unwrap_or_else(|| iced::widget::space().into())
         } else if let Some(menu) = self.quick_menu.as_ref().filter(|menu| menu.id == id) {
             self.view_quick(menu)
@@ -645,21 +649,16 @@ impl Shell {
     }
 
     fn on_network(&mut self, network: Option<Network>) -> Task<Message> {
-        let failed = |view: &Option<NetworkView>| view.as_ref()?.failed().map(String::from);
-        let names = |view: &Option<NetworkView>| view.as_ref().map(NetworkView::names);
-        let (old, old_names) = (failed(&self.network), names(&self.network));
-        match (&mut self.network, network) {
-            (Some(view), Some(network)) => view.network = network,
-            (view, network) => *view = network.map(NetworkView::new),
-        }
-        if self.network.is_none() {
+        let Some(network) = network else {
+            self.network = None;
             return self.close_network();
-        }
-        match (&mut self.network_menu, failed(&self.network)) {
-            (Some(menu), Some(failed)) if old.as_ref() != Some(&failed) => menu.failed(&failed),
-            (Some(menu), _) if old_names != names(&self.network) => menu.reordered(),
-            _ => Task::none(),
-        }
+        };
+        let Some(view) = &mut self.network else {
+            self.network = Some(NetworkView::new(network));
+            return Task::none();
+        };
+        let form = self.network_menu.as_mut().map(|menu| &mut menu.form);
+        view.replace(network, form).map(Message::NetworkPanel)
     }
 
     fn is_network(&self, id: Id) -> bool {
@@ -713,7 +712,7 @@ impl Shell {
     }
 
     fn on_sound(&mut self, sound: Option<Sound>) -> Task<Message> {
-        let height = |view: &Option<SoundView>| view.as_ref().map(SoundView::menu_height);
+        let height = |view: &Option<SoundView>| view.as_ref().map(status::sound_menu_height);
         let old = height(&self.sound);
         match (&mut self.sound, sound) {
             (Some(view), Some(sound)) => view.sound = sound,
@@ -830,6 +829,32 @@ fn compositor() -> Task<Message> {
 }
 
 /// Reports the start of the next minute.
+fn follow_settings(path: Option<PathBuf>) -> Task<Message> {
+    let Some(path) = path else { return Task::none() };
+    let (sender, receiver) = unbounded();
+    let watching = winux_config::watch(path, move |config| {
+        let _ = sender.unbounded_send(Message::Config(config));
+    });
+    if let Err(err) = watching {
+        tracing::warn!("changes of the settings need a restart: {err}");
+    }
+    Task::stream(receiver)
+}
+
+/// Our settings application as built, beside this program, if it is not installed like others.
+fn settings_app() -> Option<App> {
+    let program = std::env::current_exe().ok()?.with_file_name("winux-settings");
+    Some(App {
+        id: SETTINGS.into(),
+        name: "Settings".into(),
+        generic_name: Some("Winux settings".into()),
+        icon: Some(SETTINGS.into()),
+        command: vec![program.is_file().then_some(program)?.into_os_string().into_string().ok()?],
+        visible: true,
+        ..App::default()
+    })
+}
+
 fn next_minute() -> Task<Message> {
     let now = Local::now();
     let elapsed = u64::from(now.second()) * 1000 + u64::from(now.timestamp_subsec_millis());

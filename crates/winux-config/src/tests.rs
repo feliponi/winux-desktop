@@ -78,3 +78,35 @@ fn pinning_does_not_overwrite_a_file_with_a_mistake() {
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
     }
 }
+
+#[test]
+fn changes_keep_comments_and_other_values() {
+    let text = "# mine\n[taskbar]\nalignment = \"left\" # not centered\npinned = [\"a\"]\n";
+    let path = file("changes", Some(text));
+    save_alignment(&path, Alignment::Center).unwrap();
+    let image = Some("/a b/\"c\".png".into());
+    let wallpaper = Wallpaper { image, color: Color([1, 2, 255]) };
+    save_wallpaper(&path, &wallpaper).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(&text.replace("\"left\"", "\"center\"")), "{saved}");
+    assert_eq!(Config::load(&path).unwrap().wallpaper, wallpaper);
+    save_wallpaper(&path, &Wallpaper::default()).unwrap();
+    assert_eq!(Config::load(&path).unwrap().wallpaper, Wallpaper::default());
+}
+
+#[test]
+fn changes_of_the_file_are_reported() {
+    use std::{sync::mpsc, time::Duration};
+    let path = file("watch", None);
+    let (send, changes) = mpsc::channel();
+    watch(path.clone(), move |config| send.send(config.taskbar.alignment).unwrap()).unwrap();
+    save_alignment(&path, Alignment::Left).unwrap();
+    let wait = Duration::from_secs(5);
+    assert_eq!(changes.recv_timeout(wait), Ok(Alignment::Left));
+    // A mistake changes nothing, and neither does another file.
+    fs::write(&path, "[taskbar").unwrap();
+    fs::write(path.with_extension("other"), "").unwrap();
+    assert!(changes.recv_timeout(Duration::from_millis(400)).is_err());
+    fs::remove_file(&path).unwrap();
+    assert_eq!(changes.recv_timeout(wait), Ok(Alignment::Center));
+}

@@ -10,7 +10,9 @@ use winux_system::{
     network::Link,
 };
 
-use crate::{app::Message, icons, network, status, style};
+use winux_ui::{CROSS, hint, style, switch};
+
+use crate::{app::Message, icons, status};
 
 const PADDING: f32 = 10.0;
 const TITLE: f32 = 40.0;
@@ -34,7 +36,7 @@ impl BluetoothView {
         Self {
             bluetooth,
             on: draw("#1b1b1b", ""),
-            off: draw("#b4bac4", status::CROSS),
+            off: draw("#b4bac4", CROSS),
             connected: draw("#1b1b1b", DOTS),
         }
     }
@@ -58,12 +60,12 @@ impl BluetoothView {
     }
 
     pub fn view_menu(&self) -> Element<'_, Message> {
-        let title = network::switch("Bluetooth", self.bluetooth.enabled, |enabled| {
+        let title = switch("Bluetooth", self.bluetooth.enabled, |enabled| {
             Message::Bluetooth(Request::Enable(enabled))
         });
         let devices = &self.bluetooth.devices;
         let list: Element<'_, Message> = if devices.is_empty() {
-            network::hint("There are no paired devices.")
+            hint("There are no paired devices.")
         } else {
             scrollable(column(devices.iter().map(|device| self.view_device(device)))).into()
         };

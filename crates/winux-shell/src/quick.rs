@@ -14,9 +14,11 @@ use winux_system::{
     sound::{self, Kind},
 };
 
+use winux_ui::style;
+
 use crate::{
     app::{Bar, Message, Shell},
-    icons, notifications, style,
+    icons, notifications,
 };
 
 const WIDTH: f32 = 340.0;
@@ -25,6 +27,8 @@ const PADDING: f32 = 14.0;
 const TILE: f32 = 56.0;
 const LEVEL: f32 = 44.0;
 const GAP: f32 = 8.0;
+/// The line with the button for the settings.
+const FOOT: f32 = 36.0;
 
 /// The panel while it is open.
 pub struct QuickMenu {
@@ -35,6 +39,7 @@ pub struct QuickMenu {
 /// The symbols that belong to no other part.
 pub struct Symbols {
     pub panel: image::Handle,
+    gear: image::Handle,
     sun: image::Handle,
     moon: image::Handle,
     more: image::Handle,
@@ -43,7 +48,13 @@ pub struct Symbols {
 impl Symbols {
     pub fn new() -> Self {
         let draw = |svg| icons::symbol(svg).expect("the built-in symbol is valid");
-        Self { panel: draw(PANEL), sun: draw(SUN), moon: draw(MOON), more: draw(MORE) }
+        Self {
+            panel: draw(PANEL),
+            gear: draw(icons::GEAR),
+            sun: draw(SUN),
+            moon: draw(MOON),
+            more: draw(MORE),
+        }
     }
 }
 
@@ -134,6 +145,7 @@ impl Shell {
 
     fn levels(&self) -> Vec<Element<'_, Message>> {
         let sound = self.sound.as_ref().and_then(|view| view.view_level(Kind::Output));
+        let sound = sound.map(|level| level.map(Message::Sound));
         let brightness = self.brightness.map(|percent| {
             let symbol = image(self.symbols.sun.clone()).width(22).height(22);
             // At zero many screens turn off.
@@ -148,7 +160,8 @@ impl Shell {
 
     pub fn quick_settings(&self, bar: &Bar) -> NewLayerShellSettings {
         let rows = self.tiles(bar.id).len().div_ceil(2) as f32;
-        let height = 2.0 * PADDING + rows * (TILE + GAP) + self.levels().len() as f32 * LEVEL;
+        let height =
+            2.0 * PADDING + rows * (TILE + GAP) + self.levels().len() as f32 * LEVEL + FOOT;
         NewLayerShellSettings {
             size: LayerSize::px(WIDTH as u32, height as u32),
             layer: Layer::Overlay,
@@ -172,7 +185,17 @@ impl Shell {
             rows = rows.push(row![first, second].spacing(GAP));
         }
         let levels = self.levels().into_iter().map(|level| container(level).center_y(LEVEL).into());
-        container(column![rows, column(levels)].spacing(GAP))
+        let gear = self.app(icons::SETTINGS).map(|app| {
+            let gear = image(self.symbols.gear.clone()).width(18).height(18);
+            button(container(gear).center(Length::Fill))
+                .padding(0)
+                .width(36)
+                .height(32)
+                .style(style::flat(false))
+                .on_press(Message::Launch(app.id.clone()))
+        });
+        let foot = container(row![].push(gear)).align_right(Length::Fill).align_bottom(FOOT);
+        container(column![rows, column![column(levels), foot]].spacing(GAP))
             .padding(PADDING)
             .style(style::menu)
             .width(Length::Fill)

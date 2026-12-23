@@ -63,6 +63,8 @@ struct Shared {
     windows: Mutex<BTreeMap<u64, Handle>>,
     /// The latest key or button press. It proves that the user asked for something.
     serial: Mutex<Option<u32>>,
+    /// Sends work to the thread that draws wallpapers.
+    painter: mpsc::Sender<Work>,
 }
 
 impl Shared {
@@ -86,6 +88,10 @@ impl Control {
 
     pub fn close(&self, window: u64) {
         self.with(window, Handle::close);
+    }
+
+    pub fn set_wallpaper(&self, wallpaper: Wallpaper) {
+        let _ = self.0.painter.send(Work::Change(wallpaper));
     }
 
     /// Starts an application in front of the current window.
@@ -143,8 +149,6 @@ struct State {
     compositor: WlCompositor,
     viewporter: WpViewporter,
     layer_shell: ZwlrLayerShellV1,
-    /// Sends work to the thread that draws wallpapers.
-    painter: mpsc::Sender<Picture>,
     /// By registry name.
     screens: HashMap<u32, Screen>,
 }
@@ -164,6 +168,13 @@ struct Screen {
 }
 
 type Wanted = Arc<Mutex<Option<((u32, u32), (u32, u32))>>>;
+
+enum Work {
+    /// The size of a screen changed.
+    Draw(Picture),
+    /// The user chose another wallpaper.
+    Change(Wallpaper),
+}
 
 /// A wallpaper to draw. Outdated once `wanted` is no longer `(mode, size)`.
 struct Picture {
@@ -185,6 +196,7 @@ pub fn start_thread(
     let seat: WlSeat = globals.bind(&qh, 1..=5, ())?;
     seat.get_pointer(&qh, ());
     seat.get_keyboard(&qh, ());
+    let (painter, work) = mpsc::channel();
     let shared = Arc::new(Shared {
         connection,
         qh: qh.clone(),
@@ -192,13 +204,13 @@ pub fn start_thread(
         activation: globals.bind(&qh, 1..=1, ()).ok(),
         windows: Mutex::default(),
         serial: Mutex::default(),
+        painter,
     });
     if globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ()).is_err() {
         tracing::warn!("this compositor does not tell which windows are open");
     }
     let (sender, receiver) = unbounded();
     let shm = globals.bind(&qh, 1..=1, ())?;
-    let (painter, pictures) = mpsc::channel();
     let mut state = State {
         shared: shared.clone(),
         sender,
@@ -207,7 +219,6 @@ pub fn start_thread(
         compositor: globals.bind(&qh, 4..=6, ())?,
         viewporter: globals.bind(&qh, 1..=1, ())?,
         layer_shell: globals.bind(&qh, 1..=4, ())?,
-        painter,
         screens: HashMap::new(),
     };
     for global in globals.contents().clone_list() {
@@ -218,8 +229,24 @@ pub fn start_thread(
     // Drawing takes long enough to hold up news about windows, so it has its own thread.
     let connection = shared.connection.clone();
     std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
-        for picture in pictures {
-            picture.show(&wallpaper, &shm, &qh);
+        let mut wallpaper = wallpaper;
+        // The latest picture of each screen.
+        let mut shown: Vec<Picture> = Vec::new();
+        for work in work {
+            match work {
+                Work::Draw(picture) => {
+                    picture.show(&wallpaper, &shm, &qh);
+                    shown.retain(|other| other.surface != picture.surface);
+                    shown.push(picture);
+                }
+                Work::Change(new) => {
+                    wallpaper = new;
+                    shown.retain(Picture::is_wanted);
+                    for picture in &shown {
+                        picture.show(&wallpaper, &shm, &qh);
+                    }
+                }
+            }
             if let Err(err) = connection.flush() {
                 tracing::warn!("could not reach the compositor: {err}");
             }
@@ -297,18 +324,22 @@ impl State {
             return;
         }
         // Fails only while the program ends.
-        let _ = self.painter.send(Picture {
+        let _ = self.shared.painter.send(Work::Draw(Picture {
             surface: screen.surface.clone(),
             viewport: screen.viewport.clone(),
             mode,
             rotated: screen.rotated,
             size,
             wanted: screen.wanted.clone(),
-        });
+        }));
     }
 }
 
 impl Picture {
+    fn is_wanted(&self) -> bool {
+        *lock(&self.wanted) == Some((self.mode, self.size))
+    }
+
     fn show(&self, wallpaper: &Wallpaper, shm: &WlShm, qh: &QueueHandle<State>) {
         let current = Some((self.mode, self.size));
         if *lock(&self.wanted) != current {

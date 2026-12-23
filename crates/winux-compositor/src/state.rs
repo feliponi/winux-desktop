@@ -11,10 +11,6 @@ use std::{
 };
 
 use smithay::{
-    backend::{
-        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
-        winit::WinitGraphicsBackend,
-    },
     desktop::{LayerSurface, PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
     reexports::{
@@ -61,6 +57,7 @@ use crate::{
     taskbar::TaskbarState,
     title_bar::TitleBars,
     windows::{Managed, Unmapped},
+    winit::HostWindow,
 };
 
 pub struct Winux {
@@ -76,12 +73,12 @@ pub struct Winux {
     /// Set while the user chooses a window with the keyboard.
     pub switcher: Option<Switcher>,
 
-    pub backend: WinitGraphicsBackend<GlesRenderer>,
+    /// What the screens are drawn on, and all that is particular to it.
+    pub backend: HostWindow,
     /// From left to right. Never empty once the session runs.
     pub displays: Vec<Display>,
     pub next_display_id: u32,
     pub scale: f64,
-    pub damage_tracker: OutputDamageTracker,
     pub redraw_queued: bool,
     /// Frames drawn since start.
     pub frames: u64,
@@ -142,7 +139,7 @@ impl Winux {
     pub fn new(
         event_loop: &EventLoop<'static, Self>,
         display: wayland_server::Display<Self>,
-        backend: WinitGraphicsBackend<GlesRenderer>,
+        backend: HostWindow,
         scale: f64,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
@@ -164,7 +161,6 @@ impl Winux {
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,
-            damage_tracker: Self::new_damage_tracker((0, 0).into(), scale),
             displays: Vec::new(),
             next_display_id: 0,
             scale,

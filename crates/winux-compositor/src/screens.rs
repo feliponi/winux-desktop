@@ -1,15 +1,15 @@
-//! The screens. Nested, they are parts of one host window, side by side.
+//! The screens, side by side. What they are drawn on is up to the backend.
 
 use std::time::Duration;
 
 use smithay::{
     desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output},
-    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    output::Output,
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         wayland_server::{backend::GlobalId, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Point, Rectangle},
 };
 use winux_wm::{Rect, Screen};
 
@@ -26,43 +26,14 @@ pub struct Display {
 }
 
 impl Winux {
-    /// Adds or removes screens at the right, sharing the host window among them.
-    pub fn set_screen_count(&mut self, count: usize) {
-        while self.displays.len() > count.max(1) {
-            if let Some(display) = self.displays.pop() {
-                self.remove_display(display);
-            }
-        }
-        while self.displays.len() < count {
-            self.add_display();
-        }
-        self.arrange_screens();
-    }
-
-    fn add_display(&mut self) {
+    pub fn add_display(&mut self, output: Output) {
         let id = self.next_display_id;
         self.next_display_id += 1;
-        let output = Output::new(
-            format!("winux-{}", id + 1),
-            PhysicalProperties {
-                size: (0, 0).into(),
-                subpixel: Subpixel::Unknown,
-                make: "Winux".into(),
-                model: "Nested".into(),
-                serial_number: "Unknown".into(),
-            },
-        );
-        output.change_current_state(
-            None,
-            Some(Transform::Flipped180),
-            Some(Scale::Fractional(self.scale)),
-            None,
-        );
         let global = output.create_global::<Self>(&self.display_handle);
         self.displays.push(Display { id, output, global });
     }
 
-    fn remove_display(&mut self, Display { output, global, .. }: Display) {
+    pub fn remove_display(&mut self, Display { output, global, .. }: Display) {
         self.dismiss_menu();
         let mut map = layer_map_for_output(&output);
         for layer in map.layers().cloned().collect::<Vec<_>>() {
@@ -82,26 +53,15 @@ impl Winux {
         }
     }
 
-    /// Gives every screen its part of the host window.
+    /// Puts the screens side by side. Call this after any of them changed.
     pub fn arrange_screens(&mut self) {
-        let size = self.backend.window_size();
-        let count = self.displays.len() as i32;
         let mut x = 0;
-        for (index, Display { output, .. }) in (0..).zip(&self.displays) {
-            // The last one gets what the division leaves over.
-            let (start, end) = (size.w * index / count, size.w * (index + 1) / count);
-            let part: Size<i32, Physical> = (end - start, size.h).into();
-            let mode = Mode { size: part, refresh: 60_000 };
-            for old in output.modes().into_iter().filter(|old| *old != mode) {
-                output.delete_mode(old);
-            }
-            output.change_current_state(Some(mode), None, None, Some((x, 0).into()));
-            output.set_preferred(mode);
+        for Display { output, .. } in &self.displays {
+            output.change_current_state(None, None, None, Some((x, 0).into()));
             self.space.map_output(output, (x, 0));
             x += self.space.output_geometry(output).map_or(0, |geometry| geometry.size.w);
             layer_map_for_output(output).arrange();
         }
-        self.damage_tracker = Self::new_damage_tracker(size, self.scale);
         self.update_work_area();
         self.queue_redraw();
     }

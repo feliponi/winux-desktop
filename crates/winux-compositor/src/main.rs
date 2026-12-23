@@ -2,6 +2,7 @@
 
 mod cli;
 mod cursor;
+mod dmabuf;
 mod focus;
 mod grabs;
 mod handlers;

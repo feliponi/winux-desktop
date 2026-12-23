@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use smithay::{
     backend::renderer::{
-        Frame, Renderer,
-        damage::OutputDamageTracker,
         element::{
             AsRenderElements, memory::MemoryRenderBufferRenderElement, render_elements,
             solid::SolidColorRenderElement, surface::WaylandSurfaceRenderElement,
@@ -18,13 +16,13 @@ use smithay::{
         calloop::timer::{TimeoutAction, Timer},
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Point, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
 
 use crate::{cursor, state::Winux, title_bar};
 
-const BACKGROUND: [f32; 4] = [0.05, 0.12, 0.22, 1.0];
+pub const BACKGROUND: [f32; 4] = [0.05, 0.12, 0.22, 1.0];
 /// Frame interval used when nothing was drawn, so the host does not pace us.
 const IDLE_FRAME: Duration = Duration::from_millis(16);
 
@@ -33,7 +31,7 @@ impl Winux {
     pub fn queue_redraw(&mut self) {
         if !self.redraw_queued {
             self.redraw_queued = true;
-            self.backend.window().request_redraw();
+            self.backend.request_redraw();
         }
     }
 
@@ -67,16 +65,7 @@ impl Winux {
 
     /// Draws the damaged parts and returns whether there were any.
     fn draw(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
-        // EGL only reports the buffer age of the current surface, and importing an application's
-        // buffer changes which surface that is. Starting a pass makes the window current again.
-        let size = self.backend.window_size();
-        let (renderer, mut framebuffer) = self.backend.bind()?;
-        let _ = renderer.render(&mut framebuffer, size, Transform::Normal)?.finish()?;
-        drop(framebuffer);
-        let age = self.backend.buffer_age().unwrap_or(0);
-
         let (scene, cursor) = (self.scene(), self.cursor_picture());
-        let (renderer, mut framebuffer) = self.backend.bind()?;
         let bars = title_bar::Scene {
             windows: &self.windows,
             stack: &self.stack,
@@ -84,17 +73,7 @@ impl Winux {
             scale: self.scale,
             origin: scene.area.loc,
         };
-        let elements = scene.elements(&self.space, &bars, cursor.as_ref(), renderer);
-        let damage = self
-            .damage_tracker
-            .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
-            .damage
-            .cloned();
-        drop(framebuffer);
-
-        let Some(damage) = damage else { return Ok(false) };
-        self.backend.submit(Some(&damage))?;
-        Ok(true)
+        self.backend.draw(|renderer| scene.elements(&self.space, &bars, cursor.as_ref(), renderer))
     }
 
     fn send_frame_callbacks(&self) {
@@ -114,10 +93,6 @@ impl Winux {
                 layer.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
             }
         }
-    }
-
-    pub fn new_damage_tracker(size: Size<i32, Physical>, scale: f64) -> OutputDamageTracker {
-        OutputDamageTracker::new(size, scale, Transform::Flipped180)
     }
 
     fn scene(&self) -> Scene {
@@ -222,10 +197,13 @@ impl Winux {
     pub fn screenshot(&mut self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
         use smithay::backend::{
             allocator::Fourcc,
-            renderer::{Bind, ExportMem, Offscreen, gles::GlesTexture},
+            renderer::{
+                Bind, ExportMem, Offscreen, damage::OutputDamageTracker, gles::GlesTexture,
+            },
         };
+        use smithay::utils::Transform;
 
-        let size = self.backend.window_size();
+        let size = self.backend.size();
         let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
         let mut tracker = OutputDamageTracker::new(size, self.scale, Transform::Normal);
         let (scene, cursor) = (self.scene(), self.cursor_picture());

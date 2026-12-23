@@ -1,4 +1,4 @@
-//! The pointer's shape. The host draws named shapes; pictures supplied by applications are ours.
+//! The pointer's shape. The backend shows named shapes; pictures supplied by applications are ours.
 
 use smithay::{
     backend::renderer::{
@@ -9,7 +9,7 @@ use smithay::{
         gles::GlesRenderer,
     },
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
-    reexports::{wayland_server::protocol::wl_surface::WlSurface, winit::cursor::Cursor},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{IsAlive, Logical, Point},
     wayland::compositor::with_states,
 };
@@ -22,15 +22,11 @@ impl Winux {
             return;
         }
         match &cursor {
-            CursorImageStatus::Named(icon) => {
-                tracing::debug!("cursor={}", icon.name());
-                self.backend.window().set_cursor(Cursor::Icon(*icon));
-            }
+            CursorImageStatus::Named(icon) => tracing::debug!("cursor={}", icon.name()),
             CursorImageStatus::Surface(_) => tracing::debug!("cursor=picture"),
             CursorImageStatus::Hidden => tracing::debug!("cursor=hidden"),
         }
-        let host_draws = matches!(cursor, CursorImageStatus::Named(_));
-        self.backend.window().set_cursor_visible(host_draws);
+        self.backend.show_cursor(&cursor);
         self.cursor = cursor;
         self.queue_redraw();
     }

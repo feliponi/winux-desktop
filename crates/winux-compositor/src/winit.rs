@@ -1,29 +1,101 @@
 //! Runs the compositor inside a window of the host desktop.
 
-use std::os::unix::fs::MetadataExt;
-
 use smithay::{
     backend::{
-        allocator::dmabuf::Dmabuf,
-        egl::EGLDevice,
         input::{InputTime, KeyState},
-        renderer::{ImportDma, gles::GlesRenderer},
-        winit::{self, WinitEvent},
+        renderer::{Frame, Renderer, damage::OutputDamageTracker, gles::GlesRenderer},
+        winit::{self, WinitEvent, WinitGraphicsBackend},
     },
+    input::pointer::CursorImageStatus,
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::EventLoop,
         wayland_server::Display,
-        winit::{dpi::LogicalSize, window::WindowAttributes},
+        winit::{cursor::Cursor, dpi::LogicalSize, window::WindowAttributes},
     },
-    wayland::dmabuf::{
-        DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
-    },
+    utils::{Physical, Size, Transform},
 };
 
-use crate::{cli::Args, state::Winux};
+use crate::{
+    cli::Args,
+    render::{BACKGROUND, SceneElement},
+    state::Winux,
+};
 
 /// Width of each screen if there are several, so that two fit on a common display.
 const SCREEN_WIDTH: u32 = 900;
+
+/// The window of the host. All screens are drawn into it in one go.
+pub struct HostWindow {
+    backend: WinitGraphicsBackend<GlesRenderer>,
+    damage_tracker: OutputDamageTracker,
+}
+
+impl HostWindow {
+    fn new(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
+        Self { backend, damage_tracker: damage_tracker((0, 0).into(), 1.0) }
+    }
+
+    pub fn renderer(&mut self) -> &mut GlesRenderer {
+        self.backend.renderer()
+    }
+
+    pub fn size(&self) -> Size<i32, Physical> {
+        self.backend.window_size()
+    }
+
+    /// The host answers with `WinitEvent::Redraw` when it wants a frame.
+    pub fn request_redraw(&self) {
+        self.backend.window().request_redraw();
+    }
+
+    /// The host draws the shapes that have a name. Pictures are part of the scene.
+    pub fn show_cursor(&self, cursor: &CursorImageStatus) {
+        let window = self.backend.window();
+        if let CursorImageStatus::Named(icon) = cursor {
+            window.set_cursor(Cursor::Icon(*icon));
+        }
+        window.set_cursor_visible(matches!(cursor, CursorImageStatus::Named(_)));
+    }
+
+    /// Draws the damaged parts and returns whether there were any.
+    pub fn draw(
+        &mut self,
+        elements: impl FnOnce(&mut GlesRenderer) -> Vec<SceneElement>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        // EGL only reports the buffer age of the current surface, and importing an application's
+        // buffer changes which surface that is. Starting a pass makes the window current again.
+        let size = self.backend.window_size();
+        let (renderer, mut framebuffer) = self.backend.bind()?;
+        let _ = renderer.render(&mut framebuffer, size, Transform::Normal)?.finish()?;
+        drop(framebuffer);
+        let age = self.backend.buffer_age().unwrap_or(0);
+
+        let (renderer, mut framebuffer) = self.backend.bind()?;
+        let elements = elements(renderer);
+        let damage = self
+            .damage_tracker
+            .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
+            .damage
+            .cloned();
+        drop(framebuffer);
+
+        let Some(damage) = damage else { return Ok(false) };
+        self.backend.submit(Some(&damage))?;
+        Ok(true)
+    }
+
+    /// Returns whether the new size holds at once. Wayland sends no event then.
+    #[cfg(feature = "test-input")]
+    pub fn resize(&self, width: u32, height: u32) -> bool {
+        let size = smithay::reexports::winit::dpi::PhysicalSize::new(width, height);
+        self.backend.window().request_surface_size(size.into()).is_some()
+    }
+}
+
+fn damage_tracker(size: Size<i32, Physical>, scale: f64) -> OutputDamageTracker {
+    OutputDamageTracker::new(size, scale, Transform::Flipped180)
+}
 
 pub fn init(
     event_loop: &EventLoop<'static, Winux>,
@@ -37,12 +109,12 @@ pub fn init(
         .with_visible(true);
     let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 
-    let mut state = Winux::new(event_loop, display, backend, args.scale)?;
+    let mut state = Winux::new(event_loop, display, HostWindow::new(backend), args.scale)?;
     state.advertise_dmabuf();
     state.set_screen_count(args.outputs);
 
     event_loop.handle().insert_source(events, |event, _, state| match event {
-        WinitEvent::Resized { .. } => state.arrange_screens(),
+        WinitEvent::Resized { .. } => state.divide_window(),
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.redraw(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
@@ -65,41 +137,56 @@ impl Winux {
         }
     }
 
-    /// Lets GPU applications share buffers with us instead of copying them.
-    fn advertise_dmabuf(&mut self) {
-        let formats = self.backend.renderer().dmabuf_formats();
-        // Smithay's own render node lookup needs its DRM backend, so read the number here.
-        let feedback =
-            EGLDevice::device_for_display(self.backend.renderer().egl_context().display())
-                .and_then(|device| device.render_device_path())
-                .ok()
-                .and_then(|path| std::fs::metadata(path).ok())
-                .and_then(|node| {
-                    DmabufFeedbackBuilder::new(node.rdev(), formats.clone()).build().ok()
-                });
-        let dh = &self.display_handle;
-        match feedback {
-            Some(feedback) => {
-                self.dmabuf_state.create_global_with_default_feedback::<Self>(dh, &feedback);
-            }
-            None => {
-                tracing::warn!("no render node found; using the older dmabuf protocol version");
-                self.dmabuf_state.create_global::<Self>(dh, formats);
+    /// Adds or removes screens at the right, sharing the host window among them.
+    pub fn set_screen_count(&mut self, count: usize) {
+        while self.displays.len() > count.max(1) {
+            if let Some(display) = self.displays.pop() {
+                self.remove_display(display);
             }
         }
-    }
-}
-
-impl DmabufHandler for Winux {
-    fn dmabuf_state(&mut self) -> &mut DmabufState {
-        &mut self.dmabuf_state
-    }
-
-    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
-        if self.backend.renderer().import_dmabuf(&dmabuf, None).is_ok() {
-            let _ = notifier.successful::<Self>();
-        } else {
-            notifier.failed();
+        while self.displays.len() < count {
+            self.add_screen();
         }
+        self.divide_window();
+    }
+
+    fn add_screen(&mut self) {
+        let output = Output::new(
+            format!("winux-{}", self.next_display_id + 1),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Winux".into(),
+                model: "Nested".into(),
+                serial_number: "Unknown".into(),
+            },
+        );
+        output.change_current_state(
+            None,
+            Some(Transform::Flipped180),
+            Some(Scale::Fractional(self.scale)),
+            None,
+        );
+        self.add_display(output);
+    }
+
+    /// Gives every screen its part of the host window.
+    pub fn divide_window(&mut self) {
+        let size = self.backend.size();
+        let count = self.displays.len() as i32;
+        for (index, display) in (0..).zip(&self.displays) {
+            let output = &display.output;
+            // The last one gets what the division leaves over.
+            let (start, end) = (size.w * index / count, size.w * (index + 1) / count);
+            let part: Size<i32, Physical> = (end - start, size.h).into();
+            let mode = Mode { size: part, refresh: 60_000 };
+            for old in output.modes().into_iter().filter(|old| *old != mode) {
+                output.delete_mode(old);
+            }
+            output.change_current_state(Some(mode), None, None, None);
+            output.set_preferred(mode);
+        }
+        self.backend.damage_tracker = damage_tracker(size, self.scale);
+        self.arrange_screens();
     }
 }

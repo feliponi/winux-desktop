@@ -36,10 +36,8 @@ impl Winux {
                 self.on_key(event.key_code(), event.state(), event.time());
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                if let Some(output) = self.space.output_geometry(&self.output) {
-                    let pos = event.position_transformed(output.size) + output.loc.to_f64();
-                    self.on_pointer_motion(pos, event.time());
-                }
+                let pos = event.position_transformed(self.desktop_geometry().size);
+                self.on_pointer_motion(pos, event.time());
             }
             InputEvent::PointerButton { event, .. } => {
                 self.on_button(event.button_code(), event.state(), event.time());
@@ -144,7 +142,10 @@ impl Winux {
                     self.stack.minimize(id);
                 }
             }
-            Action::ToggleStart => self.tell_interface(&winux_ipc::Event::ToggleStart),
+            Action::ToggleStart => {
+                let output = self.active_display().output.name();
+                self.tell_interface(&winux_ipc::Event::ToggleStart { output });
+            }
             Action::Switch { back } => self.switch(back),
             Action::CancelSwitch => self.cancel_switch(),
             Action::Nothing => {}
@@ -162,6 +163,7 @@ impl Winux {
 
     pub fn on_pointer_motion(&mut self, location: Point<f64, Logical>, time: InputTime) {
         let Some(pointer) = self.seat.get_pointer() else { return };
+        self.stack.set_active_screen(self.display_at(location).id);
         let under = self.surface_under(location);
         if under.is_none() && !pointer.is_grabbed() {
             self.set_cursor_icon(CursorIcon::Default);
@@ -226,7 +228,7 @@ impl Winux {
 
     /// Gives the keyboard to the panel or window at a position, and returns the window.
     fn focus_at(&mut self, location: Point<f64, Logical>) -> Option<WindowId> {
-        let (front, _) = self.layers();
+        let (front, _) = self.layers(self.display_at(location));
         if let Some((layer, ..)) = self.layer_surface_under(front, location) {
             if layer.can_receive_keyboard_focus() {
                 self.clicked_layer = Some(layer);

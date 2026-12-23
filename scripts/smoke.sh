@@ -237,6 +237,61 @@ case_switcher_quick() {
     done
 }
 
+# Two screens of 900x800. New windows, menus and the switcher appear where the pointer is. When a
+# screen goes, its windows move to the other one, and it gets a taskbar again when it returns.
+case_outputs() {
+    run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED") & exec foot --app-id=left" --input-script "$(script "$1" \
+"2000 move 1300 300
+2050 run foot --app-id=right
+2900 state
+3000 key alt+shift+m
+3400 state
+3500 key alt+s
+3900 screenshot target/smoke/case_outputs.ppm
+4000 key esc
+4200 down alt
+4250 key q
+4600 screenshot target/smoke/case_outputs_switcher.ppm
+4650 key esc
+4700 up alt
+4800 outputs 1
+5600 state
+5700 screenshot target/smoke/case_outputs_one.ppm
+5800 key alt+shift+m
+6200 state
+6300 outputs 2
+7300 screenshot target/smoke/case_outputs_again.ppm
+$(click 7400 '1262 776')
+8000 screenshot target/smoke/case_outputs_start.ppm")" || return 1
+    local dir=target/smoke place; place() { layout "$1" "$2" && echo "$x,$y,$w,$h"; }
+    [ "$(place "$1" 1) $(place "$1" 2 | cut -d, -f1,2)" = "0,0,696,494 932,32" ] || { echo "opened at $(place "$1" 1) $(place "$1" 2)"; return 1; }
+    [ "$(place "$1" 4)" = 900,0,900,752 ] || { echo "maximized to $(place "$1" 4)"; return 1; }
+    [ "$(pixel $dir/case_outputs.ppm 1100 30) $(pixel $dir/case_outputs_switcher.ppm 1350 335)" = "eef2f8 eef2f8" ] &&
+        [ "$(pixel $dir/case_outputs.ppm 800 30)" != eef2f8 ] || { echo "menus on the wrong screen"; return 1; }
+    [ "$(place "$1" 6) $(place "$1" 8 | cut -d, -f1,2)" = "0,0,1800,752 32,32" ] || { echo "moved to $(place "$1" 6), then $(place "$1" 8)"; return 1; }
+    [ "$(pixel $dir/case_outputs_again.ppm 910 770) $(pixel $dir/case_outputs_again.ppm 10 770)" = "eef2f8 eef2f8" ] || { echo "a taskbar is missing"; return 1; }
+    [ "$(pixel $dir/case_outputs_start.ppm 1100 30)" = eef2f8 ] || { echo "Start did not open on the new screen"; return 1; }
+}
+
+# A window can be dragged to the other screen, and in fullscreen covers only that one.
+case_outputs_drag() {
+    run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED") & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+"1900 down alt
+2000 move 100 100
+2050 press left
+2100 move 600 150
+2150 move 1200 200
+2200 release left
+2250 up alt
+2500 state
+2600 key f11
+3200 state
+3300 screenshot target/smoke/case_outputs_drag.ppm")" || return 1
+    layout "$1" 1 && expect "a move by 1100,100" '[ $x,$y = 1100,100 ]' &&
+        layout "$1" 2 && expect "the second screen covered" '[ $x,$y,$w,$h = 900,0,900,800 ]' &&
+        expect "a taskbar on the first screen only" '[ "$(pixel target/smoke/case_outputs_drag.ppm 10 770)" = eef2f8 ] && [ "$(pixel target/smoke/case_outputs_drag.ppm 910 770)" != eef2f8 ]'
+}
+
 case_taskbar_list() {
     run "$1" --command "$(shell_with "$1" "$PINNED") & foot & exec foot" --input-script "$(script "$1" \
 "$(click 2000 '640 776')

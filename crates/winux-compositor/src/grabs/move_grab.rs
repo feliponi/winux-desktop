@@ -59,7 +59,9 @@ impl PointerGrab<Winux> for MoveGrab {
         } else {
             let delta = delta.to_i32_round::<i32>();
             let moved = Rect { x: self.start.x + delta.x, y: self.start.y + delta.y, ..current };
-            data.stack.set_geometry(self.id, moved.keep_reachable(data.screen.work_area));
+            let pointer = event.location.to_i32_floor();
+            let area = data.stack.screen_at((pointer.x, pointer.y)).work_area;
+            data.stack.set_geometry(self.id, moved.keep_reachable(area));
         }
         data.sync_layout();
     }

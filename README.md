@@ -74,7 +74,7 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [x] Taskbar foundation
 - [x] Start menu
 - [x] Window switcher
-- [ ] Multi-monitor support
+- [x] Multi-monitor support (simulated screens; real monitors not tested yet)
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
 - [ ] Native terminal application

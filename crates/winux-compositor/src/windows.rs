@@ -2,7 +2,7 @@
 
 use smithay::{
     backend::input::InputTime,
-    desktop::{Window, WindowSurface, layer_map_for_output},
+    desktop::{Window, WindowSurface},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::protocol::wl_surface::WlSurface,
@@ -194,7 +194,8 @@ impl Winux {
 
         let size = if maximize || fullscreen {
             // The application only knows its size on the whole screen, so choose one to restore to.
-            (self.screen.work_area.w * 2 / 3, self.screen.work_area.h * 2 / 3)
+            let area = self.stack.active_screen().work_area;
+            (area.w * 2 / 3, area.h * 2 / 3)
         } else {
             window.geometry().size.into()
         };
@@ -328,21 +329,6 @@ impl Winux {
         }
         if rect != before {
             self.stack.set_geometry(id, rect);
-            self.sync_layout();
-        }
-    }
-
-    /// Recomputes the space that panels leave to windows.
-    pub fn update_work_area(&mut self) {
-        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
-        let area = Rect::new(zone.loc.x, zone.loc.y, zone.size.w, zone.size.h);
-        let output = self.space.output_geometry(&self.output).unwrap_or_default();
-        let full = Rect::new(output.loc.x, output.loc.y, output.size.w, output.size.h);
-        let screen = Screen { full, work_area: area };
-        if screen != self.screen {
-            tracing::info!("work_area={},{},{},{}", area.x, area.y, area.w, area.h);
-            self.screen = screen;
-            self.stack.set_screen(screen);
             self.sync_layout();
         }
     }

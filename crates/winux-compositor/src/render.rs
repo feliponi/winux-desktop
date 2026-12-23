@@ -1,10 +1,11 @@
-//! Draws the output, and only when something changed.
+//! Draws the screens, and only when something changed.
 
 use std::time::Duration;
 
 use smithay::{
     backend::renderer::{
         Frame, Renderer,
+        damage::OutputDamageTracker,
         element::{AsRenderElements, surface::WaylandSurfaceRenderElement},
         gles::GlesRenderer,
     },
@@ -14,7 +15,7 @@ use smithay::{
         calloop::timer::{TimeoutAction, Timer},
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Logical, Point, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::shell::wlr_layer::Layer,
 };
 
@@ -71,9 +72,9 @@ impl Winux {
         drop(framebuffer);
         let age = self.backend.buffer_age().unwrap_or(0);
 
-        let (layers, cursor) = (self.layers(), self.cursor_picture());
+        let (scene, cursor) = (self.scene(), self.cursor_picture());
         let (renderer, mut framebuffer) = self.backend.bind()?;
-        let elements = scene(&self.space, &self.output, layers, cursor.as_ref(), renderer);
+        let elements = scene.elements(&self.space, cursor.as_ref(), renderer);
         let damage = self
             .damage_tracker
             .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
@@ -88,90 +89,116 @@ impl Winux {
 
     fn send_frame_callbacks(&self) {
         let time = self.start_time.elapsed();
+        // They are all drawn in one go, so it does not matter which screen a window is on.
+        let Some(first) = self.displays.first().map(|display| &display.output) else { return };
         for window in self.space.elements() {
-            window.send_frame(&self.output, time, Some(Duration::ZERO), |_, _| {
-                Some(self.output.clone())
-            });
+            window.send_frame(first, time, Some(Duration::ZERO), |_, _| Some(first.clone()));
         }
         if let Some((surface, _)) = self.cursor_picture() {
-            send_frames_surface_tree(&surface, &self.output, time, Some(Duration::ZERO), |_, _| {
-                Some(self.output.clone())
+            send_frames_surface_tree(&surface, first, time, Some(Duration::ZERO), |_, _| {
+                Some(first.clone())
             });
         }
-        for layer in layer_map_for_output(&self.output).layers() {
-            layer.send_frame(&self.output, time, Some(Duration::ZERO), |_, _| {
-                Some(self.output.clone())
-            });
+        for output in self.displays.iter().map(|display| &display.output) {
+            for layer in layer_map_for_output(output).layers() {
+                layer.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
+            }
         }
+    }
+
+    pub fn new_damage_tracker(size: Size<i32, Physical>, scale: f64) -> OutputDamageTracker {
+        OutputDamageTracker::new(size, scale, Transform::Flipped180)
+    }
+
+    fn scene(&self) -> Scene {
+        let screens = self.displays.iter().map(|display| {
+            let (front, back) = self.layers(display);
+            let location = self.space.output_geometry(&display.output).unwrap_or_default().loc;
+            ScreenLayers { output: display.output.clone(), location, front, back }
+        });
+        Scene { area: self.desktop_geometry(), scale: self.scale, screens: screens.collect() }
     }
 }
 
 type SceneElement = WaylandSurfaceRenderElement<GlesRenderer>;
 
-/// Everything visible, from top to bottom.
-///
-/// Smithay's own `render_output` draws panels in creation order. The protocol wants them in layer
-/// order: an overlay stays above a normal panel that was created later.
-fn scene(
-    space: &Space<Window>,
-    output: &Output,
-    (front, back): (&[Layer], &[Layer]),
-    cursor: Option<&(WlSurface, Point<i32, Logical>)>,
-    renderer: &mut GlesRenderer,
-) -> Vec<SceneElement> {
-    let scale = output.current_scale().fractional_scale();
-    let mut elements =
-        cursor.map(|cursor| cursor::elements(cursor, scale, renderer)).unwrap_or_default();
-    elements.extend(layer_elements(output, front, renderer));
-    if let Some(region) = space.output_geometry(output) {
-        elements.extend(space.render_elements_for_region(renderer, &region, scale, 1.0));
-    }
-    elements.extend(layer_elements(output, back, renderer));
-    elements
+/// What to draw, for all screens together.
+struct Scene {
+    area: Rectangle<i32, Logical>,
+    scale: f64,
+    screens: Vec<ScreenLayers>,
 }
 
-fn layer_elements(
-    output: &Output,
-    layers: &[Layer],
-    renderer: &mut GlesRenderer,
-) -> Vec<SceneElement> {
-    let scale = output.current_scale().fractional_scale();
-    let map = layer_map_for_output(output);
-    let mut elements = Vec::new();
-    for layer in layers.iter().flat_map(|&level| map.layers_on(level).rev()) {
-        if let Some(geometry) = map.layer_geometry(layer) {
-            let location = geometry.loc.to_physical_precise_round(scale);
-            let drawn: Vec<SceneElement> =
-                layer.render_elements(renderer, location, scale.into(), 1.0);
-            elements.extend(drawn);
+struct ScreenLayers {
+    output: Output,
+    location: Point<i32, Logical>,
+    front: &'static [Layer],
+    back: &'static [Layer],
+}
+
+impl Scene {
+    /// Everything visible, from top to bottom.
+    ///
+    /// Smithay's own `render_output` draws panels in creation order. The protocol wants them in
+    /// layer order: an overlay stays above a normal panel that was created later.
+    fn elements(
+        &self,
+        space: &Space<Window>,
+        cursor: Option<&(WlSurface, Point<i32, Logical>)>,
+        renderer: &mut GlesRenderer,
+    ) -> Vec<SceneElement> {
+        let scale = self.scale;
+        let mut elements =
+            cursor.map(|cursor| cursor::elements(cursor, scale, renderer)).unwrap_or_default();
+        for screen in &self.screens {
+            elements.extend(screen.elements(screen.front, scale, renderer));
         }
+        elements.extend(space.render_elements_for_region(renderer, &self.area, scale, 1.0));
+        for screen in &self.screens {
+            elements.extend(screen.elements(screen.back, scale, renderer));
+        }
+        elements
     }
-    elements
+}
+
+impl ScreenLayers {
+    fn elements(
+        &self,
+        layers: &[Layer],
+        scale: f64,
+        renderer: &mut GlesRenderer,
+    ) -> Vec<SceneElement> {
+        let map = layer_map_for_output(&self.output);
+        let mut elements = Vec::new();
+        for layer in layers.iter().flat_map(|&level| map.layers_on(level).rev()) {
+            if let Some(geometry) = map.layer_geometry(layer) {
+                let location = (self.location + geometry.loc).to_physical_precise_round(scale);
+                let drawn: Vec<SceneElement> =
+                    layer.render_elements(renderer, location, scale.into(), 1.0);
+                elements.extend(drawn);
+            }
+        }
+        elements
+    }
 }
 
 #[cfg(feature = "test-input")]
 impl Winux {
     /// Draws the current scene into a PPM image.
     pub fn screenshot(&mut self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        use smithay::{
-            backend::{
-                allocator::Fourcc,
-                renderer::{
-                    Bind, ExportMem, Offscreen, damage::OutputDamageTracker, gles::GlesTexture,
-                },
-            },
-            utils::Rectangle,
+        use smithay::backend::{
+            allocator::Fourcc,
+            renderer::{Bind, ExportMem, Offscreen, gles::GlesTexture},
         };
 
         let size = self.backend.window_size();
         let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
-        let scale = self.output.current_scale().fractional_scale();
-        let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
-        let (layers, cursor) = (self.layers(), self.cursor_picture());
+        let mut tracker = OutputDamageTracker::new(size, self.scale, Transform::Normal);
+        let (scene, cursor) = (self.scene(), self.cursor_picture());
         let renderer = self.backend.renderer();
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut texture)?;
-        let elements = scene(&self.space, &self.output, layers, cursor.as_ref(), renderer);
+        let elements = scene.elements(&self.space, cursor.as_ref(), renderer);
         tracker.render_output(renderer, &mut framebuffer, 0, &elements, BACKGROUND)?;
         let region = Rectangle::from_size(buffer_size);
         let mapping = renderer.copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;

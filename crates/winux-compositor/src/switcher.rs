@@ -52,7 +52,8 @@ impl Winux {
             })
             .collect();
         let selected = switcher.position();
-        self.tell_interface(&Event::Switcher { windows, selected });
+        let output = self.active_display().output.name();
+        self.tell_interface(&Event::Switcher { windows, selected, output });
     }
 
     pub fn tell_interface(&mut self, event: &Event) {

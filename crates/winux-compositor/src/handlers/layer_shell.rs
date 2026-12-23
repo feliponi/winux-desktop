@@ -19,7 +19,7 @@ use smithay::{
     },
 };
 
-use crate::{handlers::compositor::has_buffer, state::Winux};
+use crate::{handlers::compositor::has_buffer, screens::Display, state::Winux};
 
 /// Marks a menu that has been on screen, so that it gets the keyboard only once.
 struct Shown;
@@ -45,8 +45,15 @@ impl WlrLayerShellHandler for Winux {
         _layer: Layer,
         namespace: String,
     ) {
-        let output =
-            output.as_ref().and_then(Output::from_resource).unwrap_or_else(|| self.output.clone());
+        let output = match output.as_ref().and_then(Output::from_resource) {
+            // The screen went away while the request was on its way.
+            Some(output) if self.displays.iter().all(|display| display.output != output) => {
+                surface.send_close();
+                return;
+            }
+            Some(output) => output,
+            None => self.active_display().output.clone(),
+        };
         let layer = LayerSurface::new(surface, namespace);
         if let Err(err) = layer_map_for_output(&output).map_layer(&layer) {
             tracing::warn!(%err, "could not add layer surface");
@@ -54,12 +61,13 @@ impl WlrLayerShellHandler for Winux {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
-        let mut map = layer_map_for_output(&self.output);
-        let layer = map.layers().find(|layer| *layer.layer_surface() == surface).cloned();
-        if let Some(layer) = layer {
-            map.unmap_layer(&layer);
+        for display in &self.displays {
+            let mut map = layer_map_for_output(&display.output);
+            let layer = map.layers().find(|layer| *layer.layer_surface() == surface).cloned();
+            if let Some(layer) = layer {
+                map.unmap_layer(&layer);
+            }
         }
-        drop(map);
         self.update_work_area();
         self.sync_layout();
     }
@@ -70,17 +78,11 @@ impl WlrLayerShellHandler for Winux {
 }
 
 impl Winux {
-    pub fn layer_for_surface(&self, surface: &WlSurface) -> Option<LayerSurface> {
-        layer_map_for_output(&self.output)
-            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
-            .cloned()
-    }
-
     /// Handles a commit if it was for a layer surface.
     pub fn commit_layer(&mut self, surface: &WlSurface) {
-        let Some(layer) = self.layer_for_surface(surface) else { return };
+        let Some((layer, output)) = self.layer_for_surface(surface) else { return };
         // Arrange first: the configure has to contain the resulting size.
-        layer_map_for_output(&self.output).arrange();
+        layer_map_for_output(output).arrange();
         let configured = with_states(surface, |states| {
             states
                 .data_map
@@ -102,12 +104,11 @@ impl Winux {
         self.sync_keyboard_focus();
     }
 
-    /// The layers in front of and behind the windows, each from top to bottom. A fullscreen window
-    /// covers normal panels.
-    pub fn layers(&self) -> (&'static [Layer], &'static [Layer]) {
+    /// The layers of a screen in front of and behind the windows, each from top to bottom. A
+    /// fullscreen window covers normal panels.
+    pub fn layers(&self, display: &Display) -> (&'static [Layer], &'static [Layer]) {
         const LAYERS: [Layer; 4] = [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background];
-        let fullscreen = self.stack.focused().is_some_and(|id| self.stack.is_fullscreen(id));
-        LAYERS.split_at(if fullscreen { 1 } else { 2 })
+        LAYERS.split_at(if self.stack.is_covered(display.id) { 1 } else { 2 })
     }
 
     /// Finds the surface at a position on the given layers, listed from top to bottom.
@@ -116,10 +117,12 @@ impl Winux {
         layers: &[Layer],
         pos: Point<f64, Logical>,
     ) -> Option<(LayerSurface, WlSurface, Point<f64, Logical>)> {
-        let map = layer_map_for_output(&self.output);
+        let output = &self.display_at(pos).output;
+        let screen = self.space.output_geometry(output)?.loc;
+        let map = layer_map_for_output(output);
         layers.iter().find_map(|&level| {
             map.layers_on(level).rev().find_map(|layer| {
-                let origin = map.layer_geometry(layer)?.loc;
+                let origin = map.layer_geometry(layer)?.loc + screen;
                 let (surface, offset) =
                     layer.surface_under(pos - origin.to_f64(), WindowSurfaceType::ALL)?;
                 Some((layer.clone(), surface, (origin + offset).to_f64()))
@@ -129,33 +132,37 @@ impl Winux {
 
     /// The layer surface that should have the keyboard instead of a window, if any.
     pub fn keyboard_layer(&self) -> Option<LayerSurface> {
-        let map = layer_map_for_output(&self.output);
-        let exclusive = [Layer::Overlay, Layer::Top].into_iter().find_map(|level| {
-            map.layers_on(level).rev().find(|layer| {
-                layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+        let layers = |level| {
+            self.displays.iter().flat_map(move |display| {
+                let map = layer_map_for_output(&display.output);
+                map.layers_on(level).rev().cloned().collect::<Vec<_>>()
             })
+        };
+        let exclusive = [Layer::Overlay, Layer::Top].into_iter().flat_map(layers).find(|layer| {
+            layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
         });
         let clicked = self.clicked_layer.as_ref().filter(|clicked| {
-            clicked.can_receive_keyboard_focus() && map.layers().any(|layer| layer == *clicked)
+            clicked.can_receive_keyboard_focus()
+                && self.layer_for_surface(clicked.wl_surface()).is_some()
         });
-        exclusive.or(clicked).cloned()
+        exclusive.or(clicked.cloned())
     }
 
-    /// Keeps a panel's popup inside the output.
+    /// Keeps a panel's popup inside its screen.
     pub fn unconstrain_layer_popup(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
-        let Some(layer) = smithay::desktop::find_popup_root_surface(&kind)
+        let Some((layer, output)) = smithay::desktop::find_popup_root_surface(&kind)
             .ok()
             .and_then(|root| self.layer_for_surface(&root))
         else {
             return;
         };
-        let origin = layer_map_for_output(&self.output).layer_geometry(&layer);
-        let (Some(origin), Some(mut target)) = (origin, self.space.output_geometry(&self.output))
-        else {
+        let origin = layer_map_for_output(output).layer_geometry(&layer);
+        let (Some(origin), Some(mut target)) = (origin, self.space.output_geometry(output)) else {
             return;
         };
-        target.loc -= get_popup_toplevel_coords(&kind) + origin.loc;
+        // Positions of panels are relative to their screen.
+        target.loc = Point::default() - (get_popup_toplevel_coords(&kind) + origin.loc);
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });

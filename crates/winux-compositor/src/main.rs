@@ -10,6 +10,7 @@ mod input;
 mod input_script;
 mod keybindings;
 mod render;
+mod screens;
 mod state;
 mod switcher;
 mod taskbar;
@@ -42,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("winux-compositor: {message}");
             eprintln!(
                 "usage: winux-compositor [--command <program>] [--exit-after <seconds>] \
-                 [--scale <0.5-4>] [--no-xwayland]"
+                 [--scale <0.5-4>] [--outputs <1-4>] [--no-xwayland]"
             );
             std::process::exit(2);
         }

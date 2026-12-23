@@ -14,7 +14,7 @@ use smithay::{
             protocol::{wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface},
         },
     },
-    utils::{SERIAL_COUNTER, Serial},
+    utils::{Rectangle, SERIAL_COUNTER, Serial},
     wayland::{
         compositor::with_states,
         shell::xdg::{
@@ -196,7 +196,7 @@ impl Winux {
         } else if let Some(unmapped) =
             self.unmapped.iter_mut().find(|unmapped| unmapped.window.toplevel() == Some(surface))
         {
-            unmapped.set_maximized(maximize, self.screen);
+            unmapped.set_maximized(maximize, self.stack.active_screen());
         }
     }
 
@@ -207,7 +207,7 @@ impl Winux {
         } else if let Some(unmapped) =
             self.unmapped.iter_mut().find(|unmapped| unmapped.window.toplevel() == Some(surface))
         {
-            unmapped.set_fullscreen(fullscreen, self.screen);
+            unmapped.set_fullscreen(fullscreen, self.stack.active_screen());
         }
     }
 
@@ -226,7 +226,7 @@ impl Winux {
         Some((self.id_for_surface(surface)?, start))
     }
 
-    /// Keeps a popup inside the output.
+    /// Keeps a popup inside the screen of its window.
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
         let Some(id) =
@@ -234,12 +234,13 @@ impl Winux {
         else {
             return;
         };
-        let (Some(mut target), Some(window_geometry)) = (
-            self.space.output_geometry(&self.output),
-            self.space.element_geometry(&self.windows[&id].window),
-        ) else {
+        let (Some(screen), Some(window_geometry)) =
+            (self.stack.screen_of(id), self.space.element_geometry(&self.windows[&id].window))
+        else {
             return;
         };
+        let full = screen.full;
+        let mut target = Rectangle::new((full.x, full.y).into(), (full.w, full.h).into());
         // The positioner works relative to the popup's parent.
         target.loc -= get_popup_toplevel_coords(&kind) + window_geometry.loc;
         popup.with_pending_state(|state| {

@@ -5,6 +5,8 @@ const CASCADE_STEP: i32 = 32;
 /// The space on a display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Screen {
+    /// Tells displays apart when others come and go.
+    pub id: u32,
     pub full: Rect,
     /// The part that panels leave to windows.
     pub work_area: Rect,
@@ -20,9 +22,15 @@ struct Entry {
 }
 
 /// All windows of a workspace: their geometry, stacking order and focus.
+///
+/// A window belongs to the screen where its center is, or to the nearest one. For a maximized window
+/// that is decided by the geometry it returns to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowStack {
-    screen: Screen,
+    /// Never empty.
+    screens: Vec<Screen>,
+    /// The screen for new windows.
+    active: u32,
     /// Most recently used first. Stacking order is the reverse of this.
     windows: Vec<Entry>,
     /// Oldest first.
@@ -32,20 +40,30 @@ pub struct WindowStack {
 
 impl WindowStack {
     pub fn new(screen: Screen) -> Self {
-        Self { screen, windows: Vec::new(), minimized: Vec::new(), cascade: 0 }
+        Self {
+            active: screen.id,
+            screens: vec![screen],
+            windows: Vec::new(),
+            minimized: Vec::new(),
+            cascade: 0,
+        }
     }
 
     /// Places a new window, focuses it and returns its geometry. A dialog goes to the middle of its
     /// parent, other windows are cascaded.
     pub fn add(&mut self, id: WindowId, size: (i32, i32), parent: Option<WindowId>) -> Rect {
-        let area = self.screen.work_area;
+        let parent = parent.and_then(|parent| self.geometry(parent));
+        let screen = match parent {
+            Some(parent) => self.screen_at(parent.center()),
+            None => self.active_screen(),
+        };
+        let area = screen.work_area;
         let (w, h) = (size.0.min(area.w).max(1), size.1.min(area.h).max(1));
-        let normal = match parent.and_then(|parent| self.geometry(parent)) {
+        let normal = match parent {
             Some(parent) => {
                 let x = parent.x + (parent.w - w) / 2;
                 let y = parent.y + (parent.h - h) / 2;
-                let (right, bottom) = (area.x + area.w - w, area.y + area.h - h);
-                Rect::new(x.min(right).max(area.x), y.min(bottom).max(area.y), w, h)
+                Rect::new(x, y, w, h).moved_inside(area)
             }
             None => self.next_in_cascade(area, w, h),
         };
@@ -148,22 +166,67 @@ impl WindowStack {
         Some(id)
     }
 
-    /// Changes the space available to windows and returns the windows that had to change.
-    pub fn set_screen(&mut self, screen: Screen) -> Vec<(WindowId, Rect)> {
-        let before: Vec<_> = self.windows.iter().map(|window| self.current(window)).collect();
-        self.screen = screen;
-        for window in &mut self.windows {
-            window.normal = window.normal.keep_reachable(screen.work_area);
+    /// Changes the space available to windows. The windows of a screen that is gone move to the first
+    /// one; the others stay where they are on their screen. Does nothing without any screen.
+    pub fn set_screens(&mut self, screens: Vec<Screen>) {
+        let Some(&first) = screens.first() else { return };
+        for index in 0..self.windows.len() {
+            let normal = self.windows[index].normal;
+            let old = self.screen_at(normal.center());
+            let same = screens.iter().find(|screen| screen.id == old.id);
+            let new = same.unwrap_or(&first);
+            let moved = Rect {
+                x: normal.x + new.full.x - old.full.x,
+                y: normal.y + new.full.y - old.full.y,
+                ..normal
+            };
+            self.windows[index].normal = match same {
+                Some(_) => moved.keep_reachable(new.work_area),
+                None => moved.moved_inside(new.work_area),
+            };
         }
-        let windows = self.windows.iter().map(|window| (window.id, self.current(window)));
-        windows.zip(before).filter(|((_, now), old)| now != old).map(|(new, _)| new).collect()
+        self.screens = screens;
+    }
+
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
+    /// The screen that contains a point, or the nearest one.
+    pub fn screen_at(&self, point: (i32, i32)) -> Screen {
+        let nearest = self.screens.iter().min_by_key(|screen| screen.full.distance(point));
+        *nearest.expect("there is always a screen")
+    }
+
+    /// The screen that a window belongs to.
+    pub fn screen_of(&self, id: WindowId) -> Option<Screen> {
+        self.get(id).map(|window| self.screen_at(window.normal.center()))
+    }
+
+    /// Chooses the screen for new windows.
+    pub fn set_active_screen(&mut self, id: u32) {
+        self.active = id;
+    }
+
+    /// The screen for new windows.
+    pub fn active_screen(&self) -> Screen {
+        let active = self.screens.iter().find(|screen| screen.id == self.active);
+        *active.unwrap_or(&self.screens[0])
+    }
+
+    /// Whether a fullscreen window is in front on a screen.
+    pub fn is_covered(&self, screen: u32) -> bool {
+        self.visible_mru()
+            .find(|&id| self.screen_of(id).is_some_and(|other| other.id == screen))
+            .is_some_and(|id| self.is_fullscreen(id))
     }
 
     fn current(&self, window: &Entry) -> Rect {
+        let screen = self.screen_at(window.normal.center());
         if window.fullscreen {
-            self.screen.full
+            screen.full
         } else if window.maximized {
-            self.screen.work_area
+            screen.work_area
         } else {
             window.normal
         }
@@ -190,7 +253,7 @@ mod tests {
     const FULL: Rect = Rect::new(0, 0, 1280, 800);
 
     fn screen(work_area: Rect) -> Screen {
-        Screen { full: FULL, work_area }
+        Screen { id: 0, full: FULL, work_area }
     }
 
     #[test]
@@ -348,7 +411,7 @@ mod tests {
         let mut stack = stack(1);
         let small = Rect::new(0, 0, 800, 552);
         stack.toggle_maximize(id(1));
-        assert_eq!(stack.set_screen(screen(small)), [(id(1), small)]);
+        stack.set_screens(vec![screen(small)]);
         assert_eq!(stack.geometry(id(1)), Some(small));
     }
 
@@ -356,8 +419,10 @@ mod tests {
     fn shrink_keeps_window_reachable() {
         let mut stack = stack(2);
         stack.set_geometry(id(1), Rect::new(1200, 700, 400, 300));
-        let changed = stack.set_screen(screen(Rect::new(0, 0, 800, 552)));
-        assert_eq!(changed, [(id(1), Rect::new(800 - 64, 552 - 32, 400, 300))]);
+        let second = stack.geometry(id(2));
+        stack.set_screens(vec![screen(Rect::new(0, 0, 800, 552))]);
+        assert_eq!(stack.geometry(id(1)), Some(Rect::new(800 - 64, 552 - 32, 400, 300)));
+        assert_eq!(stack.geometry(id(2)), second);
     }
 
     #[test]
@@ -365,14 +430,14 @@ mod tests {
         let mut stack = stack(1);
         stack.set_geometry(id(1), Rect::new(1200, 0, 400, 300));
         stack.toggle_maximize(id(1));
-        stack.set_screen(screen(Rect::new(0, 0, 800, 552)));
+        stack.set_screens(vec![screen(Rect::new(0, 0, 800, 552))]);
         assert_eq!(stack.toggle_maximize(id(1)), Some(Rect::new(800 - 64, 0, 400, 300)));
     }
 
     #[test]
     fn tiny_work_area_does_not_panic() {
         let mut stack = stack(2);
-        stack.set_screen(screen(Rect::new(0, 0, 0, 0)));
+        stack.set_screens(vec![screen(Rect::new(0, 0, 0, 0))]);
         stack.add(id(3), (400, 300), None);
     }
 
@@ -389,5 +454,89 @@ mod tests {
         assert_eq!(stack.geometry(ghost), None);
         assert!(!stack.is_maximized(ghost));
         assert_eq!(stack, before);
+    }
+
+    /// A screen of 1000x800 with a panel of 48 at the bottom.
+    fn side(number: u32, x: i32) -> Screen {
+        Screen {
+            id: number,
+            full: Rect::new(x, 0, 1000, 800),
+            work_area: Rect::new(x, 0, 1000, 752),
+        }
+    }
+
+    fn two_screens() -> WindowStack {
+        let mut stack = WindowStack::new(side(1, 0));
+        stack.set_screens(vec![side(1, 0), side(2, 1000)]);
+        stack
+    }
+
+    #[test]
+    fn windows_open_on_the_active_screen_and_dialogs_with_their_parent() {
+        let mut stack = two_screens();
+        assert_eq!(stack.add(id(1), (400, 300), None).x, 0);
+        stack.set_active_screen(2);
+        assert_eq!(stack.add(id(2), (400, 300), None).x, 1000 + 32);
+        let dialog = stack.add(id(3), (200, 100), Some(id(1)));
+        assert_eq!((dialog.x, dialog.y), (100, 100));
+        stack.set_active_screen(9);
+        assert_eq!(stack.active_screen().id, 1, "a screen that is gone");
+    }
+
+    #[test]
+    fn maximized_and_fullscreen_windows_fill_their_own_screen() {
+        let mut stack = two_screens();
+        stack.add(id(1), (400, 300), None);
+        stack.set_geometry(id(1), Rect::new(900, 100, 400, 300));
+        assert_eq!(stack.toggle_maximize(id(1)), Some(side(2, 1000).work_area));
+        stack.set_geometry(id(1), Rect::new(700, 100, 400, 300));
+        stack.set_fullscreen(id(1), true);
+        assert_eq!(stack.geometry(id(1)), Some(side(1, 0).full));
+    }
+
+    #[test]
+    fn a_fullscreen_window_covers_only_its_screen() {
+        let mut stack = two_screens();
+        stack.add(id(1), (400, 300), None);
+        stack.set_fullscreen(id(1), true);
+        stack.set_active_screen(2);
+        stack.add(id(2), (400, 300), None);
+        assert!(stack.is_covered(1), "even while a window elsewhere has the focus");
+        assert!(!stack.is_covered(2));
+        stack.set_active_screen(1);
+        stack.add(id(3), (400, 300), None);
+        assert!(!stack.is_covered(1), "another window is in front");
+    }
+
+    #[test]
+    fn windows_of_a_removed_screen_move_to_the_first_one() {
+        let mut stack = two_screens();
+        for (number, rect) in [
+            (1, Rect::new(50, 60, 400, 300)),
+            (2, Rect::new(1700, 600, 400, 300)),
+            (3, Rect::new(1200, 100, 400, 300)),
+        ] {
+            stack.add(id(number), (400, 300), None);
+            stack.set_geometry(id(number), rect);
+        }
+        stack.toggle_maximize(id(3));
+        stack.set_screens(vec![side(1, 0)]);
+        assert_eq!(stack.geometry(id(1)), Some(Rect::new(50, 60, 400, 300)));
+        assert_eq!(stack.geometry(id(2)), Some(Rect::new(600, 452, 400, 300)));
+        assert_eq!(stack.geometry(id(3)), Some(side(1, 0).work_area));
+        assert_eq!(stack.toggle_maximize(id(3)), Some(Rect::new(200, 100, 400, 300)));
+    }
+
+    #[test]
+    fn windows_follow_a_screen_that_moves() {
+        let mut stack = two_screens();
+        stack.add(id(1), (400, 300), None);
+        stack.set_geometry(id(1), Rect::new(1200, 100, 400, 300));
+        stack.set_screens(vec![side(1, 0), side(2, 1500)]);
+        assert_eq!(stack.geometry(id(1)), Some(Rect::new(1700, 100, 400, 300)));
+        stack.set_screens(vec![side(2, 0)]);
+        assert_eq!(stack.geometry(id(1)), Some(Rect::new(200, 100, 400, 300)));
+        stack.set_screens(vec![]);
+        assert_eq!(stack.screens(), [side(2, 0)], "the last screen is kept");
     }
 }

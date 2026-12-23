@@ -7,10 +7,9 @@ license.workspace = true
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false }
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
 
 [dev-dependencies]
 zbus = { version = "6.8", default-features = false, features = ["service"] }
-tokio = { version = "1", features = ["sync"] }

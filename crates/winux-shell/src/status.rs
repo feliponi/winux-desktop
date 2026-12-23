@@ -1,0 +1,72 @@
+//! Draws the state of the computer, beside the clock.
+
+use iced::{
+    Alignment, Element,
+    widget::{image, row, text},
+};
+use winux_system::Battery;
+
+use crate::{app::Message, icons};
+
+/// Space that the battery takes in the taskbar.
+pub const BATTERY: f32 = 70.0;
+/// At this charge the battery turns red.
+const LOW: u8 = 20;
+
+pub struct BatteryView {
+    percent: u8,
+    symbol: image::Handle,
+}
+
+impl BatteryView {
+    pub fn new(battery: Battery) -> Self {
+        let symbol = icons::symbol(&symbol(battery)).expect("the built-in symbol is valid");
+        Self { percent: battery.percent, symbol }
+    }
+
+    pub fn view(&self) -> Element<'_, Message> {
+        row![
+            image(self.symbol.clone()).width(26).height(26),
+            text(format!("{}%", self.percent)).size(12)
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
+    }
+}
+
+fn symbol(Battery { percent, plugged }: Battery) -> String {
+    let fill = match (plugged, percent) {
+        (true, _) => "#2e8b3d",
+        (false, ..=LOW) => "#c42b1c",
+        (false, _) => "#1b1b1b",
+    };
+    let bolt = if plugged {
+        r##"<path d="M32 12 L18 34 H28 L24 52 L40 29 H30 Z" fill="#1b1b1b" stroke="#eef2f8" stroke-width="3" stroke-linejoin="round"/>"##
+    } else {
+        ""
+    };
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect x="4" y="18" width="50" height="28" rx="6" fill="none" stroke="#1b1b1b" stroke-width="4"/>
+<rect x="57" y="26" width="5" height="12" rx="2" fill="#1b1b1b"/>
+<rect x="9" y="23" width="{}" height="18" rx="2" fill="{fill}"/>
+{bolt}
+</svg>"##,
+        f32::from(percent) * 0.4
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_symbol_can_be_drawn() {
+        for percent in [0, 1, LOW, 21, 100] {
+            for plugged in [false, true] {
+                BatteryView::new(Battery { percent, plugged });
+            }
+        }
+    }
+}

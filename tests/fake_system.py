@@ -1,0 +1,81 @@
+"""Runs a command with fake system services, on a message bus of its own.
+
+Usage: fake_system.py <directory> <command...>
+The directory gets the address of the bus (`bus`) and a fake screen (`backlight/screen/brightness`).
+There is a battery with 80 percent. `fake_system.py <directory> battery <state> <percent> <present>`
+changes it later, with the states of UPower: 1 is charging, 2 is discharging.
+"""
+
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+import dbus
+import dbus.bus
+
+MOCK = "org.freedesktop.DBus.Mock"
+
+
+def set_battery(bus, state, percent, present):
+    upower = bus.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower")
+    upower.SetupDisplayDevice(
+        dbus.UInt32(2), dbus.UInt32(state), dbus.Double(percent), 0.0, 0.0, 0.0,
+        dbus.Int64(0), dbus.Int64(0), present, "", dbus.UInt32(1), dbus_interface=MOCK,
+    )  # fmt: skip
+
+
+def wait_for(bus, name):
+    for _ in range(100):
+        if bus.name_has_owner(name):
+            return
+        time.sleep(0.05)
+    sys.exit(f"fake system: {name} did not start")
+
+
+def main(directory, command):
+    screen = directory / "backlight/screen"
+    screen.mkdir(parents=True, exist_ok=True)
+    for name, value in {"type": "firmware", "max_brightness": 1000, "brightness": 500}.items():
+        (screen / name).write_text(f"{value}\n")
+    daemon = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", "--print-address"],
+        stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    running = [daemon]
+    try:
+        address = daemon.stdout.readline().strip()
+        (directory / "bus").write_text(address)
+        env = os.environ | {
+            "DBUS_SYSTEM_BUS_ADDRESS": address,
+            "WINUX_BACKLIGHT": str(directory / "backlight"),
+        }
+        session = "/org/freedesktop/login1/session/auto"
+        for arguments in (
+            ["--template", "upower"],
+            ["org.freedesktop.login1", session, "org.freedesktop.login1.Session"],
+        ):
+            mock = [sys.executable, "-m", "dbusmock", "--system", *arguments]
+            running.append(subprocess.Popen(mock, env=env, stdout=subprocess.DEVNULL))
+        bus = dbus.bus.BusConnection(address)
+        wait_for(bus, "org.freedesktop.login1")
+        code = f"open('{directory}/backlight/' + args[1] + '/brightness', 'w').write(str(args[2]))"
+        bus.get_object("org.freedesktop.login1", session).AddMethod(
+            "org.freedesktop.login1.Session", "SetBrightness", "ssu", "", code, dbus_interface=MOCK
+        )
+        wait_for(bus, "org.freedesktop.UPower")
+        set_battery(bus, 2, 80, True)
+        return subprocess.call(command, env=env)
+    finally:
+        for process in reversed(running):
+            process.kill()
+            process.wait()
+
+
+directory = pathlib.Path(sys.argv[1]).absolute()
+if sys.argv[2] == "battery":
+    connection = dbus.bus.BusConnection((directory / "bus").read_text())
+    set_battery(connection, int(sys.argv[3]), float(sys.argv[4]), sys.argv[5] == "yes")
+else:
+    sys.exit(main(directory, sys.argv[2:]))

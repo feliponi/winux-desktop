@@ -5,6 +5,7 @@ mod icons;
 mod layout;
 mod recent;
 mod start;
+mod status;
 mod style;
 mod switcher;
 mod taskbar;
@@ -36,14 +37,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = path.as_deref().map(winux_config::Config::load_or_default).unwrap_or_default();
     let connection = Connection::connect_to_env()?;
     let (control, windows) = wayland::start_thread(connection.clone(), config.wallpaper.clone())?;
+    let (updates, system_updates) = iced::futures::channel::mpsc::unbounded();
+    let system = winux_system::start(move |update| {
+        let _ = updates.unbounded_send(update);
+    })?;
     let (shell_broadcast, screens) = shell::channel();
 
     // The toolkit may call this more than once in theory, but the window list has one reader.
-    let start = RefCell::new(Some((config, path, control, windows, screens)));
+    let start =
+        RefCell::new(Some((config, path, control, windows, screens, (system, system_updates))));
     let new = move || {
-        let (config, path, control, windows, screens) =
+        let (config, path, control, windows, screens, system) =
             start.borrow_mut().take().expect("the interface starts once");
-        Shell::new(config, path, control, windows, screens)
+        Shell::new(config, path, control, windows, screens, system)
     };
     daemon(new, || "winux-shell".to_string(), Shell::update, Shell::view)
         .subscription(Shell::subscription)

@@ -22,7 +22,7 @@ Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. Finished step
 
 ### Session tests
 
-All 56 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 59 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -34,7 +34,7 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
 Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
-step 2.
+step 3.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
@@ -46,9 +46,14 @@ Phase 1b and needs a plan of its own.
 | Step | State |
 |---|---|
 | 1. `winux-system`: follows D-Bus services that may be missing, crash or start late | Done |
-| 2. Battery and brightness | Next; needs `python3-dbusmock` for its tests |
-| 3. Sound | Needs `libpulse-dev` and `pulseaudio-utils` |
+| 2. Battery beside the clock, keys for the brightness | Done with fake services; to be checked on the MacBook |
+| 3. Sound | Next; its packages are installed under WSL |
 | 4. Network, 5. Bluetooth, 6. Quick settings, 7. Notifications, 8. `winux-settings`, 9. Closing | Not started |
+
+Tests need `python3-dbusmock`. On the MacBook, check that the battery agrees with GNOME's, that pulling
+the cable changes its symbol, and that the log shows `system Brightness(...)` when GNOME changes the
+brightness (`RUST_LOG=winux_shell=debug`). GNOME keeps the brightness keys to itself, so the ones of
+Winux only work once it runs on its own.
 
 The controls are real, even in a nested session. Tests must use a bus of their own: set
 `DBUS_SYSTEM_BUS_ADDRESS`, or they change the settings of the computer.

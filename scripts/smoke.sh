@@ -44,10 +44,13 @@ layout() {
 expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maximized=$maximized keyboard=$keyboard"; return 1; fi; }
 
 # The interface with its own settings directory, so the user's settings do not matter.
-# shell_with <log> <settings>: prints the command that starts it.
+# shell_with <log> <settings> [fake]: prints the command that starts it. With `fake` there are fake
+# system services, otherwise none: tests must not change the settings of this computer.
 shell_with() {
+    local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent"
+    [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
     local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
-    echo "RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
+    echo "$system RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
 }
 
 case_wallpaper() {
@@ -344,6 +347,51 @@ case_x11_bad_titles() {
 4000 screenshot target/smoke/case_x11_bad_titles.ppm")" || return 1
     has "$1" "titles: long title set" && has "$1" "layout app_id=Oddclient x=" || return 1
     [ "$(pixel target/smoke/case_x11_bad_titles.ppm 10 770)" = eef2f8 ] || { echo "the interface is gone"; return 1; }
+}
+
+# run-shell.sh must not enter a later session whose socket has the same name.
+case_restart_other_session() {
+    local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'
+    rm -rf "$dir"; mkdir -p "$dir"
+    # Stands in for the interface: while it runs, one session ends and another begins.
+    printf '#!/bin/bash\ncd %q\necho start >>starts\nrm s\npython3 -I -c %q s\nexit 1\n' "$dir" "$bind" >"$dir/shell"
+    chmod +x "$dir/shell"
+    (cd "$dir" && python3 -I -c "$bind" s) || return 1
+    XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=s timeout 10 scripts/run-shell.sh "$dir/shell" >"$1" 2>&1
+    [ "$(wc -l <"$dir/starts")" = 1 ] || { echo "started $(wc -l <"$dir/starts") times"; return 1; }
+}
+
+# The battery is beside the clock, changes with its state, and goes when there is none.
+case_battery() {
+    local change="python3 tests/fake_system.py ${1%.log}.system battery"
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 screenshot target/smoke/case_battery.ppm
+3050 run $change 1 97 yes
+3700 screenshot target/smoke/case_battery_charging.ppm
+3750 run $change 2 15 yes
+4400 screenshot target/smoke/case_battery_low.ppm
+4450 run $change 0 0 no
+5100 screenshot target/smoke/case_battery_none.ppm")" || return 1
+    has "$1" "Battery(Some(Battery { percent: 80, plugged: false }))" && has "$1" "percent: 97, plugged: true" || return 1
+    local name colors=; for name in "" _charging _low _none; do
+        colors+=" $(python3 -I -c 'import sys
+data = open(sys.argv[1], "rb").read(); start = data.index(b"\n") + 1
+row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1100, 1165)]
+seen = {color for y in range(764, 790) for color in row(y)}
+print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
+    done
+    [ "$colors" = " k kg kr -" ] || { echo "battery colors:$colors"; return 1; }
+}
+
+# The brightness keys change the screen, through the service of the system.
+case_brightness_keys() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+'3000 key brightness-up
+3300 key brightness-up
+3600 key brightness-down
+4000 state')" || return 1
+    [ "$(grep -o 'system Brightness(Some([0-9]*' "$1" | grep -o '[0-9]*$' | xargs)" = "50 55 60 55" ] &&
+        [ "$(cat "${1%.log}.system/backlight/screen/brightness")" = 550 ] || { echo "wrong brightness"; return 1; }
 }
 
 case_taskbar_list() {

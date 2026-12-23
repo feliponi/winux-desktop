@@ -1,58 +1,12 @@
-use std::{
-    cell::Cell,
-    io::{BufRead, BufReader},
-    process::{Child, Command, Stdio},
-};
+use std::cell::Cell;
 
-use tokio::{
-    sync::mpsc::{UnboundedReceiver, unbounded_channel},
-    time::timeout,
-};
-use zbus::{connection::Builder, interface, proxy};
+use tokio::time::timeout;
+use zbus::{interface, proxy};
 
 use super::*;
+use crate::testing::{Bus, States};
 
 const NAME: &str = "org.winux.Test";
-
-/// A message bus for one test alone, so that nothing on this computer is touched.
-struct Bus {
-    daemon: Child,
-    address: String,
-}
-
-impl Bus {
-    fn new() -> Self {
-        let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--nopidfile", "--print-address"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the tests need dbus-daemon");
-        let mut address = String::new();
-        BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
-        Self { daemon, address: address.trim().into() }
-    }
-
-    async fn connect(&self) -> Connection {
-        Builder::address(self.address.as_str()).build().await.unwrap()
-    }
-
-    /// Starts the fake service. It ends when the connection is closed.
-    async fn serve(&self, level: u32) -> Connection {
-        Builder::address(self.address.as_str())
-            .serve_at("/test", Fake { level })
-            .name(NAME)
-            .build()
-            .await
-            .unwrap()
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
-    }
-}
 
 struct Fake {
     level: u32,
@@ -82,27 +36,20 @@ async fn watch_level(bus: &Connection, report: &dyn Fn(u32)) -> zbus::Result<()>
     Ok(())
 }
 
-/// Waits for a state, skipping others: the same one may be reported more than once.
-async fn expect(states: &mut UnboundedReceiver<Option<u32>>, wanted: Option<u32>) {
-    let wait = async { while states.recv().await.expect("still following") != wanted {} };
-    timeout(Duration::from_secs(10), wait).await.unwrap_or_else(|_| panic!("no {wanted:?}"));
+async fn serve(bus: &Bus, level: u32) -> Connection {
+    bus.serve(NAME, "/test", Fake { level }).await
 }
 
 /// Runs `follow` beside the steps of a test.
 async fn beside(
     bus: &Bus,
     watch: impl AsyncFn(&Connection, &dyn Fn(u32)) -> zbus::Result<()>,
-    steps: impl AsyncFnOnce(UnboundedReceiver<Option<u32>>),
+    steps: impl AsyncFnOnce(States<u32>),
 ) {
-    let (send, states) = unbounded_channel();
     let connection = bus.connect().await;
-    let report = move |state| {
-        let _ = send.send(state);
-    };
-    tokio::select! {
-        result = follow(&connection, NAME, report, watch) => panic!("ended early: {result:?}"),
-        () = steps(states) => {}
-    }
+    let follow =
+        async |report: &dyn Fn(Option<u32>)| follow(&connection, NAME, report, &watch).await;
+    crate::testing::beside(follow, steps).await;
 }
 
 #[tokio::test]
@@ -110,20 +57,20 @@ async fn a_service_may_start_late_change_and_come_back() {
     let bus = Bus::new();
     beside(&bus, watch_level, async |mut states| {
         // Nothing to report as long as the service is missing.
-        assert!(timeout(Duration::from_millis(300), states.recv()).await.is_err());
-        let service = bus.serve(1).await;
-        expect(&mut states, Some(1)).await;
+        assert!(timeout(Duration::from_millis(300), states.0.recv()).await.is_err());
+        let service = serve(&bus, 1).await;
+        states.expect(Some(1)).await;
 
         let fake = service.object_server().interface::<_, Fake>("/test").await.unwrap();
         fake.get_mut().await.level = 2;
         fake.get().await.level_changed(fake.signal_emitter()).await.unwrap();
-        expect(&mut states, Some(2)).await;
+        states.expect(Some(2)).await;
 
         drop(fake);
         service.close().await.unwrap();
-        expect(&mut states, None).await;
-        let _service = bus.serve(3).await;
-        expect(&mut states, Some(3)).await;
+        states.expect(None).await;
+        let _service = serve(&bus, 3).await;
+        states.expect(Some(3)).await;
     })
     .await;
 }
@@ -131,7 +78,7 @@ async fn a_service_may_start_late_change_and_come_back() {
 #[tokio::test]
 async fn a_service_with_an_error_is_asked_again_after_a_pause() {
     let bus = Bus::new();
-    let _service = bus.serve(7).await;
+    let _service = serve(&bus, 7).await;
     let tries = Cell::new(0);
     let watch = async |bus: &Connection, report: &dyn Fn(u32)| {
         tries.set(tries.get() + 1);
@@ -141,7 +88,7 @@ async fn a_service_with_an_error_is_asked_again_after_a_pause() {
         watch_level(bus, report).await
     };
     let start = Instant::now();
-    beside(&bus, watch, async |mut states| expect(&mut states, Some(7)).await).await;
+    beside(&bus, watch, async |mut states| states.expect(Some(7)).await).await;
     assert_eq!(tries.get(), 2);
     assert!(start.elapsed() >= SHORTEST_PAUSE);
 }
@@ -149,9 +96,9 @@ async fn a_service_with_an_error_is_asked_again_after_a_pause() {
 #[tokio::test]
 async fn following_ends_with_the_bus() {
     let mut bus = Bus::new();
-    let _service = bus.serve(1).await;
+    let _service = serve(&bus, 1).await;
     let connection = bus.connect().await;
-    bus.daemon.kill().unwrap();
+    bus.daemon.0.kill().unwrap();
     let following = follow(&connection, NAME, |_| {}, watch_level);
     assert!(timeout(Duration::from_secs(10), following).await.is_ok());
 }

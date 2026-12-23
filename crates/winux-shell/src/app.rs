@@ -21,16 +21,21 @@ use iced_exwlshell::{
 use iced_runtime::{Action, task, window::Action as WindowAction};
 use winux_apps::App;
 use winux_config::{Alignment, Config};
+use winux_system::{System, Update};
 
 use crate::{
     layout::BAR,
     recent,
     start::{self, Start},
+    status::BatteryView,
     switcher::Switcher,
     taskbar::Popup,
     tasks::{self, Click, Item, Window},
     wayland::Control,
 };
+
+/// How far a key changes the brightness, in percent.
+const STEP: i8 = 5;
 
 pub struct Shell {
     pub config: Config,
@@ -44,6 +49,8 @@ pub struct Shell {
     /// What the taskbar shows; follows from the fields above.
     pub items: Vec<Item>,
     pub time: DateTime<Local>,
+    system: System,
+    pub battery: Option<BatteryView>,
     /// One per screen.
     pub bars: Vec<Bar>,
     /// The open menu of the taskbar.
@@ -73,6 +80,7 @@ pub enum Message {
     /// An icon was loaded, by its name.
     Icon(String, image::Handle),
     Tick,
+    System(Update),
     Screen(ShellEvent),
     Surface(Id, window::Event),
     Compositor(winux_ipc::Event),
@@ -102,6 +110,7 @@ impl Shell {
         control: Control,
         windows: UnboundedReceiver<Vec<Window>>,
         screens: ShellReceiver,
+        (system, updates): (System, UnboundedReceiver<Update>),
     ) -> (Self, Task<Message>) {
         let recent_path = recent::default_path();
         let shell = Self {
@@ -115,6 +124,8 @@ impl Shell {
             windows: Vec::new(),
             items: Vec::new(),
             time: Local::now(),
+            system,
+            battery: None,
             bars: Vec::new(),
             popup: None,
             start: None,
@@ -122,8 +133,13 @@ impl Shell {
             recent: recent_path.as_deref().map(recent::load).unwrap_or_default(),
             recent_path,
         };
-        let tasks =
-            [Task::run(windows, Message::Windows), shell.load_apps(), next_minute(), compositor()];
+        let tasks = [
+            Task::run(windows, Message::Windows),
+            Task::run(updates, Message::System),
+            shell.load_apps(),
+            next_minute(),
+            compositor(),
+        ];
         (shell, Task::batch(tasks))
     }
 
@@ -183,6 +199,14 @@ impl Shell {
             Message::Tick => {
                 self.time = Local::now();
                 return next_minute();
+            }
+            Message::System(update) => {
+                tracing::debug!("system {update:?}");
+                match update {
+                    Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
+                    // Shown in the quick settings, which do not exist yet.
+                    Update::Brightness(_) => {}
+                }
             }
             Message::Screen(event) => return self.on_screen(event),
             Message::Surface(id, event) => return self.on_surface(id, &event),
@@ -355,6 +379,10 @@ impl Shell {
                 let (id, settings) = (switcher.id, switcher.settings(bar));
                 self.switcher = Some(switcher);
                 Task::done(Message::NewLayerShell { settings, id })
+            }
+            winux_ipc::Event::Brightness { up } => {
+                self.system.change_brightness(if up { STEP } else { -STEP });
+                Task::none()
             }
             winux_ipc::Event::SwitcherClosed => {
                 self.switcher.take().map_or_else(Task::none, |switcher| close(switcher.id))

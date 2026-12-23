@@ -13,6 +13,7 @@ use iced_exwlshell::{
 use crate::{
     app::{Bar, Message, Shell},
     layout::{BAR, CLOCK, Slots},
+    status::{self, BatteryView},
     style,
     tasks::Item,
 };
@@ -36,7 +37,17 @@ pub struct Popup {
 impl Shell {
     fn slots(&self, bar: &Bar) -> Slots {
         // The first one is Start.
-        Slots::new(bar.width, self.items.len() + 1, self.config.taskbar.alignment)
+        Slots::new(
+            bar.width,
+            self.items.len() + 1,
+            self.config.taskbar.alignment,
+            self.status_width(),
+        )
+    }
+
+    /// Width of the clock and what is beside it.
+    fn status_width(&self) -> f32 {
+        CLOCK + if self.battery.is_some() { status::BATTERY } else { 0.0 }
     }
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
@@ -70,13 +81,18 @@ impl Shell {
             text(self.time.format("%d/%m/%Y").to_string()).size(12),
         ]
         .align_x(Alignment::End);
-        let clock = container(clock)
+        let status = row![]
+            .push(self.battery.as_ref().map(BatteryView::view))
+            .push(clock)
+            .spacing(14)
+            .align_y(Alignment::Center);
+        let status = container(status)
             .align_right(Length::Fill)
             .center_y(Length::Fill)
-            .padding(Padding::ZERO.right(14.0).left((bar.width - CLOCK).max(0.0)));
+            .padding(Padding::ZERO.right(14.0).left((bar.width - self.status_width()).max(0.0)));
         let buttons = row![start].extend(buttons).align_y(Alignment::Center).height(Length::Fill);
         container(stack![
-            clock,
+            status,
             container(buttons).padding(Padding::ZERO.left(slots.start)).height(Length::Fill)
         ])
         .style(style::bar)

@@ -900,11 +900,11 @@ case_x11_input() {
 800 move 150 120
 900 press left
 950 release left
-1200 move 20 12
+1200 move 20 44
 1300 press left
 1350 release left
 1900 screenshot target/smoke/case_x11_input.ppm
-2000 move 40 36
+2000 move 40 68
 2100 press left
 2150 release left
 2500 key alt+shift+m
@@ -1181,6 +1181,40 @@ case_title_bar_choice() {
     grep -q 'app_id=own .*bar=false' "$1" || { echo "a second title bar"; return 1; }
     grep -q 'app_id=gtk-plain .*bar=true' "$1" || { echo "no title bar for GTK"; return 1; }
     grep -q 'app_id=gtk-header .*bar=false' "$1" || { echo "a second title bar for GTK"; return 1; }
+}
+
+# X11 programs get a title bar unless they or the kind of their window forbid it.
+case_title_bar_x11() {
+    run "$1" --command "exec python3 tests/clients/x11_frames.py" --input-script "$(script "$1" \
+"1200 state
+4000 state")" || return 1
+    local bars; bars=$(grep -o 'layout app_id=.*' "$1" | sed -E 's/.*app_id=([^ ]*) .* h=([0-9]+) .*bar=(.*)/\1:\2:\3/' | sort | uniq -c | awk '{print $1 $2}' | paste -sd' ')
+    [ "$bars" = "2Bare:200:false 2Dialog:232:true 1Later:200:false 1Later:232:true 2Plain:232:true 2Splash:200:false 2Titled:232:true 2Untitled:200:false" ] ||
+        { echo "title bars: $bars"; return 1; }
+}
+
+# The title bar of an X11 program works, and its picture shows the program below the bar.
+case_title_bar_x11_buttons() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+"800 state
+1000 screenshot target/smoke/case_title_bar_x11_buttons.ppm
+$(click 1100 '231 16')
+1700 state
+$(click 1800 '1211 16')
+2400 state
+2500 move 100 16
+2550 press left
+2600 move 200 76
+2650 release left
+2900 state
+$(click 3000 '377 76')
+3600 state")" || return 1
+    local shot=target/smoke/case_title_bar_x11_buttons.ppm
+    [ "$(pixel $shot 150 5) $(pixel $shot 150 150)" = "eef2f8 208040" ] || { echo "colors $(pixel $shot 150 5) $(pixel $shot 150 150)"; return 1; }
+    layout "$1" 1 && local h0=$h && layout "$1" 2 && expect "maximized" '[ $maximized,$w,$h = true,1280,800 ]' &&
+        has "$1" "tk: size 1280x" && layout "$1" 3 && expect "the old size" "[ \$maximized,\$w,\$h = false,300,$h0 ]" &&
+        layout "$1" 4 && expect "a move by 100,60" "[ \$x,\$y,\$h = 100,60,$h0 ]" &&
+        has "$1" "window closed app_id=Tkclient" && has "$1" "layout empty"
 }
 
 # A fullscreen window has no title bar, and gets it back.

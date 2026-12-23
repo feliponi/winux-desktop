@@ -20,7 +20,7 @@ use smithay::{
     },
 };
 
-use crate::state::Winux;
+use crate::{state::Winux, xwayland};
 
 /// What an application asked for with the older protocol of KDE, which GTK uses.
 #[derive(Default)]
@@ -35,6 +35,9 @@ fn older_choice(surface: &WlSurface) -> bool {
 
 /// Whether what a window shows now goes with a title bar of ours.
 pub fn wants_title_bar(window: &Window) -> bool {
+    if let Some(surface) = window.x11_surface() {
+        return xwayland::wants_title_bar(surface);
+    }
     let Some(toplevel) = window.toplevel() else { return false };
     let mode = toplevel.with_committed_state(|state| state.and_then(|state| state.decoration_mode));
     mode.map_or_else(|| older_choice(toplevel.wl_surface()), |mode| mode == Mode::ServerSide)

@@ -2,7 +2,7 @@
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
 are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**, on
-branch `window-frames`, step 1 of 6 done. The plan followed for Phase 3 is
+branch `window-frames`, steps 1 and 2 of 6 done. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -25,8 +25,8 @@ branch `window-frames`, step 1 of 6 done. The plan followed for Phase 3 is
 
 All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
 passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
-once the computer is too slow for their timing. `case_snap_bus` was added since, and seven cases for
-title bars. With those, all 76 passed on the MacBook, 13 of them only when repeated one at a time.
+once the computer is too slow for their timing. `case_snap_bus` was added since, and nine cases for
+title bars. With those, all 78 passed on the MacBook, 7 of them only when repeated one at a time.
 
 The shell learned of open windows late because the wallpaper was drawn on the thread that receives
 Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
@@ -37,13 +37,13 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 
 ## What comes next
 
-Agreed on 2026-12-23: step 2 of the [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in
+Agreed on 2026-12-23: step 2 (done) of the [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in
 Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the other steps:
 
 | Step | State |
 |---|---|
 | 1. Title bars for programs that leave them to us (`xdg-decoration`, KDE's protocol) | Done, tested |
-| 2. X11 programs | Next |
+| 2. X11 programs, unless their hints (`_MOTIF_WM_HINTS`) or kind of window forbid it | Done, tested |
 | 3. Theme for GTK and libadwaita | Open |
 | 4. Rounded frame and shadow | Open |
 | 5. Firefox and Chrome | Open |
@@ -150,7 +150,6 @@ The controls are real, even in a nested session. Tests must use a bus of their o
 
 ## Known gaps
 
-- X11 programs that expect a title bar from the desktop have none yet (window frames, step 2).
 - `brightness::tests::a_refused_change_leaves_the_control` failed once and passed whenever repeated: the test
   itself has a race when the fake service appears.
 - Fast-changing X11 programs slow the session down. No middle-click paste, drag icons or input methods.

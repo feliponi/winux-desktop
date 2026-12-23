@@ -1,8 +1,8 @@
 # Where the work stands
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
-are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**,
-steps 1 and 2 of 6 done and merged, like the weather and the transparency. The plan followed for Phase 3 is
+are merged into `main`. The checks on the MacBook are done in part, see below. **Now: Phase 1b**,
+Winux without a desktop around it. Steps 1 and 2 of the window frames, the weather and the transparency are merged. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -22,6 +22,12 @@ steps 1 and 2 of 6 done and merged, like the weather and the transparency. The p
 | 10. Crash test, measurements, documentation, independent review | Done under WSL; the exit test and the measurements on the MacBook are open, see [the results](phase-2-results.md) |
 
 ### Session tests
+
+Nothing appears on the screen while they run: each case gets a host without one (`weston`, headless, with the real GPU).
+`VISIBLE=1` shows the windows in the session of the user instead. Two run at a time (`JOBS`), and what fails is repeated once alone,
+which the result says. On the MacBook all 84 passed this way on 2026-12-23, one of them only alone, in 6 minutes.
+
+Earlier runs, in windows on the screen:
 
 All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
 passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
@@ -49,18 +55,33 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 | 5. Firefox and Chrome | Open |
 | 6. Closing: measurements, review | Open |
 
-After them, in this order. This is a proposal:
+**The order was changed on 2026-12-23:** first a Winux that runs on its own, and Winux AI at the end.
 
-1. What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
-2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
-   approval and `libgbm-dev`.
-3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
-4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+1. **Phase 1b, now**, on branch `real-hardware`: Winux on its own, started from a text console, without a desktop around it. See
+   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese) and [how to run it](#on-the-computers-own-screen). Steps 1 to 3 of 6 are
+   done: what the screens are drawn on is separate (`backend.rs`), Winux draws on the MacBook's own screen, and pointer, touchpad and
+   keyboard layout work. Step 4, the external screens, is written and
+   ran for a minute on the MacBook with two DisplayLink monitors; **next:** plug them in and out, then the display settings (4b).
+2. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
+3. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
+4. Window frames, steps 3 to 6.
+5. Phase 4, with a few widgets, then Phase 5, packages.
+6. [Winux AI](winux-ai.md). Its first stage, AI-01, has begun, see [its results](winux-ai-results.md). A first small part exists, without any
+   model: the [weather forecast](#weather-forecast). It stays as it is until then.
 
-Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23. Its
-first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
-[its results](winux-ai-results.md). A first small part exists, without any model:
-the [weather forecast](#weather-forecast).
+**Required before Winux AI is continued** (decided on 2026-12-23): Winux can be the everyday desktop of one computer. That means:
+
+- [ ] External screens, also through DisplayLink, plugged in and out while it runs (step 4 of Phase 1b)
+- [ ] Display settings, as in Windows 11: arrange the screens by dragging, resolution, refresh rate, scale, main screen.
+      A change that is not confirmed is undone by itself (step 4b of Phase 1b)
+- [ ] Closing the lid, sleeping and waking up (step 5 of Phase 1b)
+- [ ] An hour of everyday use without a fault (step 6 of Phase 1b)
+- [ ] An entry on the login screen
+- [ ] A lock screen, also after sleep and when nobody is there (Phase 3, part B)
+- [ ] Asking for the password when a program needs permission (polkit; Phase 3, part B)
+- [ ] Sharing the screen in meetings, and the file dialogs of programs (portals; Phase 3, part B)
+
+What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook), fits in between.
 
 A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.
 
@@ -91,6 +112,38 @@ places with the same name the largest is taken unless the country or region is a
 
 A right click on a free place of the taskbar, on the clock or symbols beside it, or in the quick settings offers
 *Settings*. On a program's button it still shows the commands for that program. The clock is on one line.
+
+## On the computer's own screen
+
+Without a desktop around it, `winux-compositor` takes the screen instead of opening a window. For now, start it with
+`scripts/run-console.sh` in a text console (Ctrl+Alt+F3). It ends by itself after 60 seconds; `LIMIT` changes that. Ctrl+Alt+F2 leads
+to GNOME, which is not touched. logind opens the devices, through libseat, so no special rights are needed, and it restores the console if Winux crashes.
+
+First tried on 2026-12-23 on the MacBook Air: 2560x1600 at scale 2, typing, Start, sound, network and battery, and changing
+to GNOME and back three times; then the pointer, a mouse, the touchpad and the light of Caps Lock.
+
+The keyboard layout is that of the system (`/etc/default/keyboard` or `/etc/vconsole.conf`), only the first one if there are several.
+Touchpads behave as in GNOME on Ubuntu; there are no settings for this yet. The pointer has the theme of GNOME, and
+24 pixels of the screen whatever the scale (`XCURSOR_THEME`, `XCURSOR_SIZE` change it). X11 programs that draw their own pointer show it larger.
+
+**Several screens** (all three ran at once on 2026-12-23, and closing the lid switched the built-in one off; plugging in and
+out is not tried yet): the desktop extends over all of them. Each has its own taskbar, scale and pace of drawing.
+One card draws; DisplayLink adapters are cards of their own and get the finished picture in memory that both can read. Monitors may come
+and go while Winux runs, and under a closed lid the built-in screen is off if there is another one. Until the display settings exist,
+places and scales are in `config.toml`, by the name of the monitor that the log tells:
+
+```toml
+[screens."XEC 1724"]
+position = [1920, 0]
+scale = 1.0
+```
+
+Inside a window the screens are called `winux-1`, `winux-2`, and so on, which is how `case_outputs_scale` tests this.
+
+**Wallpapers of our own:** `assets/wallpapers/`, drawn by `make.py` there. One of them becomes the default when there are packages (Phase 5).
+
+Not there yet: sleep, a lock screen. When another console comes to the
+front, one frame may fail with a warning, because the screen is gone before we are told.
 
 ## Transparency
 
@@ -216,8 +269,8 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 1. Clone inside the Linux file system (`~/`), not under `/mnt/c`, which is much slower to build on.
 2. Install Rust from [rustup](https://rustup.rs); `rust-toolchain.toml` selects the version. Then:
 
-       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
-           alacritty python3-tk
+       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libgbm-dev libseat-dev libinput-dev libudev-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
+           alacritty python3-tk weston
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.
 

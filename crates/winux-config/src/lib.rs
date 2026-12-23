@@ -1,6 +1,7 @@
 //! User settings, kept in `~/.config/winux/config.toml`.
 
 use std::{
+    collections::BTreeMap,
     error::Error,
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind, Write},
@@ -25,6 +26,17 @@ pub struct Config {
     pub wallpaper: Wallpaper,
     pub taskbar: Taskbar,
     pub weather: Weather,
+    /// By the name of the monitor, which the log of the compositor tells.
+    pub screens: BTreeMap<String, Screen>,
+}
+
+/// What is not set is up to Winux.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Screen {
+    /// Of the top left corner on the desktop that all screens share.
+    pub position: Option<(i32, i32)>,
+    pub scale: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

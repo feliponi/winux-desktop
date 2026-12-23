@@ -4,6 +4,7 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
         InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     desktop::PopupUngrabStrategy,
     input::{
@@ -11,13 +12,14 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
     reexports::wayland_server::Resource,
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::seat::WaylandFocus,
 };
 use winux_wm::{Edges, WindowId};
 
 use crate::{
-    keybindings::{Action, Mods, action_for, switcher_action},
+    backend::Backend,
+    keybindings::{Action, Mods, action_for, console_action, switcher_action},
     state::Winux,
 };
 
@@ -25,18 +27,38 @@ use crate::{
 pub const BTN_LEFT: u32 = 0x110;
 pub const BTN_RIGHT: u32 = 0x111;
 
+/// Keeps the pointer on a screen. At the edges it stays on the last row of pixels, so that it still reaches what is
+/// there.
+pub fn confine(point: Point<f64, Logical>, screen: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+    let within = |value: f64, start: i32, length: i32| {
+        let start = f64::from(start);
+        value.clamp(start, start + f64::from(length.max(1)) - 0.01)
+    };
+    let x = within(point.x, screen.loc.x, screen.size.w);
+    (x, within(point.y, screen.loc.y, screen.size.h)).into()
+}
+
 impl Winux {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         #[cfg(feature = "test-input")]
-        if self.scripted {
+        if self.scripted && matches!(self.backend, Backend::Window(_)) {
             return;
         }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 self.on_key(event.key_code(), event.state(), event.time());
             }
+            InputEvent::PointerMotion { event, .. } => {
+                let Some(pointer) = self.seat.get_pointer() else { return };
+                let location = pointer.current_location() + event.delta();
+                let screen = self.space.output_geometry(&self.display_at(location).output);
+                let location = confine(location, screen.unwrap_or_default());
+                self.on_pointer_motion(location, event.time());
+            }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let pos = event.position_transformed(self.desktop_geometry().size);
+                let size = self.picture_size();
+                let place = event.position_transformed((size.w, size.h).into());
+                let pos = self.shown_at((place.x, place.y).into());
                 self.on_pointer_motion(pos, event.time());
             }
             InputEvent::PointerButton { event, .. } => {
@@ -100,7 +122,11 @@ impl Winux {
             }
             let symbol = key.raw_latin_sym_or_raw_current_sym().unwrap_or(Keysym::NoSymbol);
             let mods = Mods::from(modifiers);
+            let console = matches!(data.backend, Backend::Hardware(_))
+                .then(|| console_action(key.modified_sym()))
+                .flatten();
             let action = match data.switcher {
+                _ if console.is_some() => console,
                 Some(_) => switcher_action(mods, symbol),
                 None if symbol == Keysym::Escape && data.panel_menu_open() => {
                     Some(Action::CloseMenu)
@@ -128,6 +154,7 @@ impl Winux {
         if !matches!(
             action,
             Action::Nothing
+                | Action::Console(_)
                 | Action::Quit
                 | Action::Switch { .. }
                 | Action::CancelSwitch
@@ -142,6 +169,11 @@ impl Winux {
             Action::Quit => {
                 tracing::info!("quit requested");
                 self.loop_signal.stop();
+            }
+            Action::Console(number) => {
+                if let Backend::Hardware(hardware) = &mut self.backend {
+                    hardware.switch_console(number);
+                }
             }
             Action::Close => {
                 if let Some(id) = focused {
@@ -193,7 +225,7 @@ impl Winux {
         self.stack.set_active_screen(self.display_at(location).id);
         let under = self.surface_under(location);
         self.update_hovered(location);
-        if self.cursor_picture().is_some() {
+        if self.cursor_picture().is_some() || matches!(self.backend, Backend::Hardware(_)) {
             self.queue_redraw();
         }
         let serial = SERIAL_COUNTER.next_serial();
@@ -290,5 +322,22 @@ impl Winux {
         let left = location.x < f64::from(rect.x) + f64::from(rect.w) / 2.0;
         let top = location.y < f64::from(rect.y) + f64::from(rect.h) / 2.0;
         Edges { left, right: !left, top, bottom: !top }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_stays_on_the_screen() {
+        let screen = Rectangle::new((1280, 0).into(), (1920, 1080).into());
+        for (from, to) in [
+            ((1500.5, 20.0), (1500.5, 20.0)),
+            ((-5.0, -5.0), (1280.0, 0.0)),
+            ((9000.0, 9000.0), (3199.99, 1079.99)),
+        ] {
+            assert_eq!(confine(from.into(), screen), to.into());
+        }
     }
 }

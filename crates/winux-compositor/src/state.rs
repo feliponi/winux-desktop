@@ -1,7 +1,7 @@
 //! Compositor state and client connection setup.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     os::unix::net::UnixListener,
     path::Path,
@@ -11,10 +11,6 @@ use std::{
 };
 
 use smithay::{
-    backend::{
-        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
-        winit::WinitGraphicsBackend,
-    },
     desktop::{LayerSurface, PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
     reexports::{
@@ -55,7 +51,9 @@ use smithay::{
 use winux_wm::{Part, Screen, Switcher, WindowId, WindowStack};
 
 use crate::{
+    backend::Backend,
     handlers::xdg_shell::Menu,
+    keyboard::Layout,
     screens::Display,
     session_bus::SessionBus,
     taskbar::TaskbarState,
@@ -76,12 +74,12 @@ pub struct Winux {
     /// Set while the user chooses a window with the keyboard.
     pub switcher: Option<Switcher>,
 
-    pub backend: WinitGraphicsBackend<GlesRenderer>,
+    /// What the screens are drawn on, and all that is particular to it.
+    pub backend: Backend,
     /// From left to right. Never empty once the session runs.
     pub displays: Vec<Display>,
     pub next_display_id: u32,
-    pub scale: f64,
-    pub damage_tracker: OutputDamageTracker,
+    pub screen_settings: BTreeMap<String, winux_config::Screen>,
     pub redraw_queued: bool,
     /// Frames drawn since start.
     pub frames: u64,
@@ -142,13 +140,16 @@ impl Winux {
     pub fn new(
         event_loop: &EventLoop<'static, Self>,
         display: wayland_server::Display<Self>,
-        backend: WinitGraphicsBackend<GlesRenderer>,
-        scale: f64,
+        backend: Backend,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "winux");
-        seat.add_keyboard(Default::default(), 400, 30)?;
+        let layout = Layout::of_system();
+        if let Err(err) = seat.add_keyboard(layout.config(), 400, 30) {
+            tracing::warn!(%err, ?layout, "this keyboard layout does not work, using the default");
+            seat.add_keyboard(Default::default(), 400, 30)?;
+        }
         seat.add_pointer();
 
         let socket_name = listen(display, event_loop)?;
@@ -164,10 +165,9 @@ impl Winux {
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,
-            damage_tracker: Self::new_damage_tracker((0, 0).into(), scale),
             displays: Vec::new(),
             next_display_id: 0,
-            scale,
+            screen_settings: BTreeMap::new(),
             redraw_queued: false,
             frames: 0,
             space: Space::default(),
@@ -230,7 +230,7 @@ impl Winux {
 
     /// Sets what a program needs to find this session.
     fn prepare(&self, command: &mut Command) {
-        command.env("WAYLAND_DISPLAY", &self.socket_name);
+        command.env("WAYLAND_DISPLAY", &self.socket_name).env("XDG_SESSION_TYPE", "wayland");
         match self.x11_display {
             Some(number) => command.env("DISPLAY", format!(":{number}")),
             None => command.env_remove("DISPLAY"),

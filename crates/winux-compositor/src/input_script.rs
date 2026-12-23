@@ -10,6 +10,7 @@ use smithay::{
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
 
+use crate::backend::Backend;
 use crate::{
     focus::KeyboardFocus,
     handlers::{compositor::has_buffer, layer_shell::is_menu},
@@ -189,10 +190,8 @@ impl Winux {
             Command::Outputs(count) => self.set_screen_count(count),
             Command::UnfocusHost => self.host_focus_lost(),
             Command::ResizeHost(w, h) => {
-                let size = smithay::reexports::winit::dpi::PhysicalSize::new(w, h);
-                // Wayland applies the size at once and sends no event for it.
-                if self.backend.window().request_surface_size(size.into()).is_some() {
-                    self.arrange_screens();
+                if matches!(&self.backend, Backend::Window(window) if window.resize(w, h)) {
+                    self.divide_window();
                 }
             }
             Command::Screenshot(path) => {

@@ -40,10 +40,19 @@ pub enum Action {
     Mute {
         microphone: bool,
     },
+    /// Brings another text console, or the desktop there, to the front.
+    Console(i32),
     /// Closes the open menu of a panel.
     CloseMenu,
     /// Keeps a key from applications.
     Nothing,
+}
+
+/// Ctrl+Alt+F1 to F12. Without a desktop around us nobody else sees to it. The keyboard layout gives these keys
+/// a symbol of their own.
+pub fn console_action(key: Keysym) -> Option<Action> {
+    let number = key.raw().checked_sub(Keysym::XF86_Switch_VT_1.raw())? + 1;
+    (number <= 12).then_some(Action::Console(number as i32))
 }
 
 /// Finds the action for a key, given as the symbol it has without modifiers.
@@ -140,6 +149,14 @@ mod tests {
         assert_eq!(action_for(ALT_SHIFT, Keysym::z), None);
         assert_eq!(action_for(ALT_SHIFT, Keysym::s), None);
         assert_eq!(action_for(Mods::default(), Keysym::s), None);
+    }
+
+    #[test]
+    fn consoles_have_their_own_symbols() {
+        assert_eq!(console_action(Keysym::XF86_Switch_VT_1), Some(Action::Console(1)));
+        assert_eq!(console_action(Keysym::XF86_Switch_VT_12), Some(Action::Console(12)));
+        assert_eq!(console_action(Keysym::F2), None);
+        assert_eq!(console_action(Keysym::XF86_AudioMute), None);
     }
 
     #[test]

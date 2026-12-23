@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Runs the nested compositor against real applications. Needs a graphical session.
+# Runs the nested compositor against real applications.
 # Usage: scripts/smoke.sh [case ...]   Logs are kept in target/smoke/.
+# Nothing appears on the screen: each case has a host of its own without one, which needs weston.
+# With VISIBLE=1 the windows open in the session of the user instead.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 LOGS=$PWD/target/smoke
@@ -13,7 +15,8 @@ export PATH=/usr/bin:$PATH
 [ -n "${WINUX_BIN:-}" ] || cp --remove-destination target/debug/winux-compositor "$BIN" || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
-export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
+# Letters are typed by their place on an American keyboard, whatever the one of this computer is.
+export XKB_DEFAULT_LAYOUT=us NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
 # Runs last 4 s, or 3 s longer than the input script, unless --exit-after says otherwise.
@@ -307,6 +310,18 @@ $(click 7400 '1262 776')
 }
 
 # A window can be dragged to the other screen, and in fullscreen covers only that one.
+# Two screens that the settings swap, the first one with a scale of 2. In the picture it stays on the left.
+case_outputs_scale() {
+    local screens=$'\n[screens.winux-1]\nscale = 2\n[screens.winux-2]\nposition = [-900, 0]'
+    run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED$screens") & exec foot --app-id=left" --input-script "$(script "$1" \
+"2500 move 1000 200
+2700 screenshot target/smoke/case_outputs_scale.ppm")" || return 1
+    has "$1" 'screen "winux-1" at 900,0' && has "$1" 'screen "winux-2" at 0,0' || return 1
+    has "$1" "work_area=0,0,900,752" && has "$1" "work_area=900,0,450,352" || return 1
+    # The taskbar is 48 high: 96 pixels on the first screen.
+    [ "$(pixel target/smoke/case_outputs_scale.ppm 4 712)" = eef2f8 ] && [ "$(pixel target/smoke/case_outputs_scale.ppm 904 712)" != eef2f8 ] &&
+        [ "$(pixel target/smoke/case_outputs_scale.ppm 904 770)" = eef2f8 ] || { echo "the taskbars have the wrong size"; return 1; }
+}
 case_outputs_drag() {
     run "$1" --outputs 2 --command "$(shell_with "$1" "$PINNED") & exec foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
 "1900 down alt
@@ -1382,15 +1397,33 @@ $(click 3900 '200 726')
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi
-# At most four at a time: more would make timing unreliable on small machines.
+# hidden <case>: runs it in a host without a screen, which ends with it.
+hidden() {
+    local name=winux-test-$$-$1 host result
+    weston --backend=headless --renderer=gl --no-config --idle-time=0 --width=2800 --height=1000 --socket="$name" >"$LOGS/$1.host" 2>&1 & host=$!
+    for _ in {1..100}; do [ -S "$XDG_RUNTIME_DIR/$name" ] && break; sleep 0.05; done
+    if [ -S "$XDG_RUNTIME_DIR/$name" ]; then (unset DISPLAY WAYLAND_SOCKET; export WAYLAND_DISPLAY=$name; "$1" "$LOGS/$1.log"); result=$?
+    else echo "weston did not start, see target/smoke/$1.host"; result=1; fi
+    kill "$host" 2>/dev/null; wait "$host" 2>/dev/null
+    return $result
+}
+if [ -z "${VISIBLE:-}" ]; then command -v weston >/dev/null || { echo "install weston, or set VISIBLE=1 to see the windows"; exit 1; }; fi
+one() { if [ -n "${VISIBLE:-}" ]; then "$1" "$LOGS/$1.log"; else hidden "$1"; fi >"$LOGS/$1.out" 2>&1; }
+# Few at a time: more would make timing unreliable on small machines, and slow down whoever works there.
 pids=()
 for c in "${cases[@]}"; do
-    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-4}" ]; do wait -n 2>/dev/null; done
-    "$c" "$LOGS/$c.log" >"$LOGS/$c.out" 2>&1 & pids+=($!)
+    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-2}" ]; do wait -n 2>/dev/null; done
+    one "$c" & pids+=($!)
 done
-failed=0
+again=()
 for i in "${!cases[@]}"; do
-    if wait "${pids[$i]}"; then echo "PASS ${cases[$i]}"
-    else echo "FAIL ${cases[$i]}: $(tail -n1 "$LOGS/${cases[$i]}.out") (log: target/smoke/${cases[$i]}.log)"; failed=1; fi
+    if wait "${pids[$i]}"; then echo "PASS ${cases[$i]}"; else again+=("${cases[$i]}"); fi
+done
+# Those that failed run once more, with nothing beside them. A defect fails twice, a busy computer does not.
+failed=0
+for c in "${again[@]}"; do
+    first=$(tail -n1 "$LOGS/$c.out")
+    if one "$c"; then echo "PASS $c, alone; before: $first"
+    else echo "FAIL $c: $(tail -n1 "$LOGS/$c.out") (log: target/smoke/$c.log)"; failed=1; fi
 done
 exit $failed

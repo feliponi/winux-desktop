@@ -58,6 +58,7 @@ impl WlrLayerShellHandler for Winux {
         if let Err(err) = layer_map_for_output(&output).map_layer(&layer) {
             tracing::warn!(%err, "could not add layer surface");
         }
+        self.prefer_scales();
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {

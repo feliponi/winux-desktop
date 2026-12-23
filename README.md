@@ -30,7 +30,7 @@ Winux currently runs as a nested Wayland session, allowing development and testi
 Currently tested on Ubuntu 26.04 with Rust installed through [rustup](https://rustup.rs).
 
 ```bash
-sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev \
+sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libgbm-dev libseat-dev libinput-dev libudev-dev \
   libegl-dev libgles-dev libpulse-dev mold xwayland foot
 ```
 
@@ -56,7 +56,7 @@ Run the project checks:
 scripts/check.sh
 ```
 
-Run graphical session tests:
+Run graphical session tests, invisibly (needs `weston`):
 
 ```bash
 scripts/smoke.sh

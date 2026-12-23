@@ -419,6 +419,7 @@ impl Winux {
         self.sync_keyboard_focus();
         self.sync_taskbars();
         self.sync_title_bars();
+        self.prefer_scales();
         self.loop_handle.insert_idle(Self::refresh_pointer_focus);
         self.queue_redraw();
     }

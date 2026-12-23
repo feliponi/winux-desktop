@@ -414,7 +414,10 @@ $(click 4600 '1000 664')
 $(click 4900 '1000 710')
 5900 screenshot target/smoke/case_bluetooth_used.ppm
 $(click 6000 '1129 578')
-6600 screenshot target/smoke/case_bluetooth_off.ppm")" || return 1
+6600 screenshot target/smoke/case_bluetooth_off.ppm
+6700 key esc
+7200 screenshot target/smoke/case_bluetooth_closed.ppm")" || return 1
+    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1129 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1129 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
     has "$1" 'name: "Headphones", link: Connecting' && has "$1" 'name: "Speaker", link: None, failed: true' || return 1
     local states
     states=$(grep -o 'system Bluetooth(Some.*' "$1" | tail -n2 | grep -oE '(enabled|link|failed): [A-Za-z]+' | cut -d' ' -f2 | paste -sd' ')
@@ -521,6 +524,40 @@ $(click 9400 '870 48')
     [ "$(grep -c 'layout app_id=org.winux.Settings' "$1")" = 1 ] || { echo "the window did not close"; return 1; }
     has "$1" 'name: "Home", strength: 3, security: Password, known: true, link: Connected' || return 1
     ! grep -q cassette "$1" || { echo "the password is in the log"; return 1; }
+}
+
+# A notification must not cover an open panel, where the user may be about to click.
+case_notification_above_panel() {
+    local call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1059 776')
+3700 screenshot target/smoke/case_notification_above_panel_before.ppm
+3800 run $call Mail 0 foot Hello Text '[]' '{}' 20000
+4800 screenshot target/smoke/case_notification_above_panel.ppm")" || return 1
+    [ "$(pixel target/smoke/case_notification_above_panel_before.ppm 1100 230)" != eef2f8 ] &&
+        [ "$(pixel target/smoke/case_notification_above_panel.ppm 1100 230)" = eef2f8 ] || { echo "no banner above the panel"; return 1; }
+    cmp <(tail -c $((1280 * 3 * 480)) target/smoke/case_notification_above_panel_before.ppm | head -c $((1280 * 3 * 400))) \
+        <(tail -c $((1280 * 3 * 480)) target/smoke/case_notification_above_panel.ppm | head -c $((1280 * 3 * 400))) || { echo "the panel is covered"; return 1; }
+}
+
+# All services crash while a panel is open, and come back.
+case_services_crash() {
+    local fake="python3 tests/fake_system.py ${1%.log}.system"
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1059 776')
+3600 run $fake crash
+4600 screenshot target/smoke/case_services_crash.ppm
+4650 state
+4700 run $fake restart
+8500 screenshot target/smoke/case_services_back.ppm
+8600 key alt+a
+9300 screenshot target/smoke/case_services_panel.ppm")" || return 1
+    local kind last; for kind in Battery Network Bluetooth Sound; do
+        last=$(grep -oE "system $kind\((None|Some)" "$1" | uniq | tail -n3 | grep -oE 'None|Some' | paste -sd' ')
+        [ "$last" = "Some None Some" ] || { echo "$kind: $last"; return 1; }
+    done
+    layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]' || return 1
+    [ "$(pixel target/smoke/case_services_crash.ppm 1100 400)" != eef2f8 ] || { echo "the network panel is still open"; return 1; }
 }
 
 # run-shell.sh must not enter a later session whose socket has the same name.

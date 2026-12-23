@@ -347,7 +347,7 @@ impl Picture {
         }
         let (width, height) = if self.rotated { (self.mode.1, self.mode.0) } else { self.mode };
         let pixels = crate::wallpaper::draw(wallpaper, width, height);
-        let mut wanted = lock(&self.wanted);
+        let wanted = lock(&self.wanted);
         // The screen may have changed or gone in the meantime.
         if *wanted != current {
             return;
@@ -361,8 +361,6 @@ impl Picture {
                 tracing::debug!("wallpaper {width}x{height}");
             }
             Err(err) => {
-                // Try again at the next change.
-                *wanted = None;
                 tracing::warn!("could not create the wallpaper: {err}");
             }
         }

@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -16,6 +16,10 @@ const PATH: &str = "/org/freedesktop/Notifications";
 const TITLE: usize = 200;
 const BODY: usize = 1000;
 const ACTIONS: usize = 6;
+/// Longer paths and names of icons are ignored.
+const PATH_LENGTH: usize = 4096;
+/// More than this in one second are refused.
+const BURST: usize = 50;
 /// Larger pictures are ignored, in pixels per side.
 const PICTURE: i32 = 1024;
 
@@ -90,7 +94,7 @@ pub async fn serve(
     report: impl Fn(Event),
 ) -> zbus::Result<()> {
     let (events, mut received) = unbounded_channel();
-    let server = Server { events, last: 0, open: BTreeSet::new() };
+    let server = Server { events, last: 0, open: BTreeSet::new(), since: Instant::now(), count: 0 };
     bus.object_server().at(PATH, server).await?;
     let flags = RequestNameFlags::DO_NOT_QUEUE;
     if let Err(err) = bus.request_name_with_flags(NAME, flags).await {
@@ -142,6 +146,9 @@ struct Server {
     last: u32,
     /// Those that programs may still change, and want to hear about.
     open: BTreeSet<u32>,
+    /// How many came since when.
+    since: Instant,
+    count: usize,
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
@@ -165,7 +172,14 @@ impl Server {
         actions: Vec<String>,
         mut hints: HashMap<String, OwnedVariant>,
         expires: i32,
-    ) -> u32 {
+    ) -> zbus::fdo::Result<u32> {
+        if self.since.elapsed() >= Duration::from_secs(1) {
+            (self.since, self.count) = (Instant::now(), 0);
+        }
+        self.count += 1;
+        if self.count > BURST {
+            return Err(zbus::fdo::Error::LimitsExceeded("too many notifications".into()));
+        }
         let id = if self.open.contains(&replaces) {
             replaces
         } else {
@@ -177,7 +191,9 @@ impl Server {
 
         let (default, buttons): (Vec<_>, Vec<_>) = actions
             .chunks_exact(2)
-            .map(|pair| (pair[0].clone(), cut(&pair[1], TITLE)))
+            // A key means nothing if it is cut.
+            .filter(|pair| pair[0].len() <= TITLE)
+            .map(|pair| (pair[0].clone(), line(&pair[1])))
             .partition(|(key, _)| key == "default");
         let picture = ["image-data", "image_data", "icon_data"]
             .iter()
@@ -189,16 +205,16 @@ impl Server {
         let named = text("image-path").or(text("image_path")).unwrap_or(&icon);
         let icon = match (picture, named) {
             (Some(picture), _) => picture,
-            (None, "") => Icon::None,
+            (None, name) if name.is_empty() || name.len() > PATH_LENGTH => Icon::None,
             (None, name) => Icon::Named(name.strip_prefix("file://").unwrap_or(name).into()),
         };
         let critical = urgency == Some(2);
         let notification = Notification {
             id,
-            app: cut(&app, TITLE),
-            desktop_entry: text("desktop-entry").map(Into::into),
-            title: cut(&title, TITLE),
-            body: cut(&plain(&body), BODY),
+            app: line(&app),
+            desktop_entry: text("desktop-entry").filter(|name| name.len() <= TITLE).map(Into::into),
+            title: line(&title),
+            body: cut(&plain(&cut(&body, 4 * BODY)), BODY),
             icon,
             actions: buttons.into_iter().take(ACTIONS).collect(),
             has_default: !default.is_empty(),
@@ -212,7 +228,7 @@ impl Server {
             },
         };
         let _ = self.events.send(Event::Show(notification));
-        id
+        Ok(id)
     }
 
     async fn close_notification(
@@ -253,6 +269,11 @@ fn cut(text: &str, length: usize) -> String {
     }
 }
 
+/// For places with room for one line only.
+fn line(text: &str) -> String {
+    cut(text, TITLE).replace(char::is_control, " ")
+}
+
 /// Many programs send markup although we tell them that we do not want any.
 fn plain(markup: &str) -> String {
     let mut text = String::with_capacity(markup.len());
@@ -262,7 +283,7 @@ fn plain(markup: &str) -> String {
         rest = &rest[start..];
         let is_tag = rest[1..].starts_with(|next: char| next == '/' || next.is_ascii_alphabetic());
         let skipped = if rest.starts_with('<') {
-            rest.find('>').filter(|_| is_tag).map(|end| (end + 1, ""))
+            is_tag.then(|| rest.find('>')).flatten().map(|end| (end + 1, ""))
         } else {
             [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"), ("&quot;", "\""), ("&apos;", "'")]
                 .iter()

@@ -116,8 +116,10 @@ pub enum Message {
     Picture(PathBuf, image::Handle),
     /// The settings file was changed, here or elsewhere.
     Config(Config),
-    /// A picture was chosen, or none.
-    Image(Option<PathBuf>),
+    /// A picture was chosen.
+    Image(PathBuf),
+    /// It can be used, or why not.
+    Checked(Result<PathBuf, String>),
     Color(Color),
     Typed(String),
     SubmitPath,
@@ -153,7 +155,7 @@ impl Settings {
         let system = system.inspect_err(|err| tracing::error!("no system services: {err}")).ok();
         if let Some(path) = path.clone() {
             let updates = updates.clone();
-            let watching = winux_config::watch(path, move |config| {
+            let watching = winux_config::watch(path, config.clone(), move |config| {
                 let _ = updates.unbounded_send(Message::Config(config));
             });
             if let Err(err) = watching {
@@ -217,7 +219,11 @@ impl Settings {
                     let form = (self.page == Page::Network).then_some(&mut self.form);
                     return view.replace(network, form).map(Message::Network);
                 }
-                (view, network) => *view = network.map(NetworkView::new),
+                (view, network) => {
+                    *view = network.map(NetworkView::new);
+                    // Requests from before the service was there are dropped.
+                    self.scan();
+                }
             },
             Message::System(_) => {}
             Message::Apps(apps) => self.apps = apps,
@@ -227,14 +233,20 @@ impl Settings {
                 self.problem = None;
             }
             Message::Image(image) => {
-                let checked = image.as_deref().map_or(Ok(()), pictures::check);
-                if let Err(problem) = checked {
-                    self.problem = Some(problem);
-                } else {
-                    let wallpaper = winux_config::Wallpaper { image, ..self.config.wallpaper };
-                    self.save(|path| winux_config::save_wallpaper(path, &wallpaper));
-                }
+                // The file may be on a network that does not answer.
+                let (sender, receiver) = unbounded();
+                std::thread::spawn(move || {
+                    let checked = pictures::check(&image).map(|()| image);
+                    let _ = sender.unbounded_send(Message::Checked(checked));
+                });
+                return Task::stream(receiver);
             }
+            Message::Checked(Ok(image)) => {
+                let color = self.config.wallpaper.color;
+                let wallpaper = winux_config::Wallpaper { image: Some(image), color };
+                self.save(|path| winux_config::save_wallpaper(path, &wallpaper));
+            }
+            Message::Checked(Err(problem)) => self.problem = Some(problem),
             Message::Color(color) => {
                 let wallpaper = winux_config::Wallpaper { image: None, color };
                 self.save(|path| winux_config::save_wallpaper(path, &wallpaper));
@@ -249,7 +261,7 @@ impl Settings {
                     None => home.join(typed),
                 };
                 if !typed.is_empty() {
-                    return self.update(Message::Image(Some(path)));
+                    return self.update(Message::Image(path));
                 }
             }
             Message::Align(alignment) => {

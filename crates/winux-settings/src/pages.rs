@@ -64,7 +64,7 @@ impl Settings {
         let pictures = self.pictures.iter().map(|(path, preview)| {
             let selected = current.image.as_ref() == Some(path);
             let face = image(preview.clone()).width(TILE.0).height(TILE.1);
-            tile(face.into(), selected, Message::Image(Some(path.clone())))
+            tile(face.into(), selected, Message::Image(path.clone()))
         });
         let content = column![text("Waves").size(15), row(colors).spacing(4)]
             .push(text("Picture").size(15))

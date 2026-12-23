@@ -40,6 +40,8 @@ pub enum Action {
     Mute {
         microphone: bool,
     },
+    /// Closes the open menu of a panel.
+    CloseMenu,
     /// Keeps a key from applications.
     Nothing,
 }

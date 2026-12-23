@@ -29,8 +29,12 @@ impl NetworkMenu {
         Self { id: Id::unique(), bar: bar.id, form: Form::default() }
     }
 
+    pub fn height(bar: &Bar) -> f32 {
+        SIZE.1.min(bar.screen_height - BAR - 2.0 * GAP).max(200.0)
+    }
+
     pub fn settings(&self, bar: &Bar) -> NewLayerShellSettings {
-        let height = SIZE.1.min(bar.screen_height - BAR - 2.0 * GAP).max(200.0);
+        let height = Self::height(bar);
         NewLayerShellSettings {
             size: LayerSize::px(SIZE.0 as u32, height as u32),
             layer: Layer::Overlay,

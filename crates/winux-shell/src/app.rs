@@ -185,7 +185,7 @@ impl Shell {
             shell.load_apps(),
             next_minute(),
             compositor(),
-            follow_settings(shell.config_path.clone()),
+            follow_settings(shell.config_path.clone(), shell.config.clone()),
         ];
         (shell, Task::batch(tasks))
     }
@@ -269,14 +269,26 @@ impl Shell {
                     return self.on_notification(event);
                 }
                 tracing::debug!("system {update:?}");
-                match update {
-                    Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
-                    Update::Brightness(percent) => self.brightness = percent,
-                    Update::Sound(sound) => return self.on_sound(sound),
-                    Update::Network(network) => return self.on_network(network),
-                    Update::Bluetooth(bluetooth) => return self.on_bluetooth(bluetooth),
-                    Update::Notification(_) => {}
+                let quick = self.quick_height();
+                let task = match update {
+                    Update::Battery(battery) => {
+                        self.battery = battery.map(BatteryView::new);
+                        Task::none()
+                    }
+                    Update::Brightness(percent) => {
+                        self.brightness = percent;
+                        Task::none()
+                    }
+                    Update::Sound(sound) => self.on_sound(sound),
+                    Update::Network(network) => self.on_network(network),
+                    Update::Bluetooth(bluetooth) => self.on_bluetooth(bluetooth),
+                    Update::Notification(_) => Task::none(),
+                };
+                // The panel cannot change its size while it is open.
+                if self.quick_menu.is_some() && self.quick_height() != quick {
+                    return Task::batch([task, self.close_quick()]);
                 }
+                return task;
             }
             Message::Sound(request) => self.system.sound(request),
             Message::Notification(action) => return self.on_notification_action(action),
@@ -829,10 +841,10 @@ fn compositor() -> Task<Message> {
 }
 
 /// Reports the start of the next minute.
-fn follow_settings(path: Option<PathBuf>) -> Task<Message> {
+fn follow_settings(path: Option<PathBuf>, known: Config) -> Task<Message> {
     let Some(path) = path else { return Task::none() };
     let (sender, receiver) = unbounded();
-    let watching = winux_config::watch(path, move |config| {
+    let watching = winux_config::watch(path, known, move |config| {
         let _ = sender.unbounded_send(Message::Config(config));
     });
     if let Err(err) = watching {

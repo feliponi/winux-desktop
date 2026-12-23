@@ -96,6 +96,24 @@ async fn a_wrong_password_leaves_nothing_behind() {
 }
 
 #[tokio::test]
+async fn giving_up_leaves_no_settings() {
+    with_fake(&[], async |_, send, mut states| {
+        states.wait(|network| names(network).len() == 4).await;
+        for other in [Request::Disconnect, connect("Café", None)] {
+            send.send(connect("Home", Some("wrong"))).unwrap();
+            states.wait(|network| current(network) == Some(("Home", Link::Connecting))).await;
+            send.send(other).unwrap();
+            let home = |network: &Network| {
+                let networks = &network.wifi.as_ref().unwrap().networks;
+                networks.iter().find(|network| network.name == "Home").cloned().unwrap()
+            };
+            states.wait(|network| !home(network).known && home(network).link == Link::None).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_new_password_for_a_known_network() {
     with_fake(&[], async |_, send, mut states| {
         states.wait(|network| names(network).len() == 4).await;

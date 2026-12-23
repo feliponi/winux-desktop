@@ -80,6 +80,11 @@ impl Form {
 
     /// Asks for the password again after a failure.
     fn failed(&mut self, name: &str) -> Task<Message> {
+        // The user may be typing the password of another network by now.
+        if self.selected.is_some() {
+            return Task::none();
+        }
+        self.password = Password::default();
         self.selected = Some(name.into());
         operation::focus(PASSWORD)
     }
@@ -281,6 +286,18 @@ mod tests {
         form.password = Password("secret".into());
         assert!(matches!(form.submit(), Some(Request::Connect(_, Some(_)))));
         assert_eq!(form.password, Password::default());
+    }
+
+    #[test]
+    fn a_failure_does_not_take_the_password_of_another_network() {
+        let mut form = form();
+        let _ = form.choose(&network(false, Security::Password, Link::None));
+        form.password = Password("secret".into());
+        let _ = form.failed("b");
+        assert_eq!(form.selected.as_deref(), Some("a"));
+        let mut form = Form::default();
+        let _ = form.failed("b");
+        assert_eq!(form.selected.as_deref(), Some("b"));
     }
 
     #[test]

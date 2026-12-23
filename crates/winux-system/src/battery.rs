@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use futures_util::StreamExt;
-use zbus::{Connection, OwnedVariant, fdo::PropertiesProxy, names::InterfaceName};
+use zbus::{
+    Connection, MatchRule, OwnedVariant, fdo::PropertiesProxy, message::Type, names::InterfaceName,
+};
 
-use crate::service;
+use crate::{service, signals::Signals};
 
 const SERVICE: &str = "org.freedesktop.UPower";
 /// Stands for all batteries of the computer together.
@@ -26,7 +27,8 @@ pub async fn follow(bus: &Connection, report: impl Fn(Option<Battery>)) -> zbus:
 
 async fn watch(bus: &Connection, report: &dyn Fn(Option<Battery>)) -> zbus::Result<()> {
     let device = PropertiesProxy::builder(bus).destination(SERVICE).path(DEVICE).build().await?;
-    let mut changes = device.receive_properties_changed().await?;
+    let rule = MatchRule::builder().msg_type(Type::Signal).sender(SERVICE).path(DEVICE).build()?;
+    let mut changes = Signals::listen(bus, rule, |_| Some(())).await?;
     let mut last = None;
     loop {
         // The signal need not contain the new values, so ask for them.

@@ -2,11 +2,13 @@
 
 use std::{
     error::Error,
-    fs,
-    io::{self, ErrorKind},
+    fs::{self, File, OpenOptions},
+    io::{self, ErrorKind, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
+use rustix::fs::FlockOperation;
 use serde::{Deserialize, Deserializer, de};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
@@ -164,6 +166,17 @@ fn edit<T>(
     table: &str,
     change: impl FnOnce(&mut dyn TableLike, Config) -> T,
 ) -> Result<T> {
+    // Replace the file in one step: an interruption must not leave half of it. If it is a link,
+    // keep the link and replace what it points to.
+    let path = &resolve(path);
+    let dir = path.parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(dir)?;
+    // The interface and the settings application must not undo each other's changes. Not every
+    // file system can do this.
+    let lock = File::open(dir)?;
+    if let Err(err) = rustix::fs::flock(&lock, FlockOperation::LockExclusive) {
+        tracing::debug!("cannot lock {}: {err}", dir.display());
+    }
     let text = read(path)?;
     // With a mistake anywhere, the defaults are in use, and they must not replace what is there.
     let config = toml_edit::de::from_str(&text)?;
@@ -172,17 +185,32 @@ fn edit<T>(
     let item = item.as_table_like_mut().ok_or_else(|| format!("`{table}` is not a table"))?;
     let result = change(item, config);
 
-    // Replace the file in one step: an interruption must not leave half of it. If it is a link,
-    // keep the link and replace what it points to.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.into());
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    // The interface and the settings application may write at the same time.
     let new = path.with_extension(format!("toml.{}", std::process::id()));
-    fs::write(&new, document.to_string())?;
+    let _ = fs::remove_file(&new);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    let old = fs::metadata(path).ok();
+    if old.is_some() {
+        options.mode(0o600);
+    }
+    let mut file = options.open(&new)?;
+    file.write_all(document.to_string().as_bytes())?;
+    if let Some(old) = old {
+        file.set_permissions(old.permissions())?;
+    }
     fs::rename(new, path)?;
     Ok(result)
+}
+
+/// Where a link leads, even if there is nothing yet.
+fn resolve(path: &Path) -> PathBuf {
+    let mut path = path.to_path_buf();
+    // Links may go in circles.
+    for _ in 0..8 {
+        let Ok(target) = fs::read_link(&path) else { break };
+        path = path.parent().unwrap_or(Path::new("/")).join(target);
+    }
+    path
 }
 
 /// Keeps a comment behind the old value.

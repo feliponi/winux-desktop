@@ -32,6 +32,8 @@ use crate::{focus::KeyboardFocus, state::Winux, windows::Unmapped};
 pub struct Menu {
     pub grab: PopupGrab<Winux>,
     serial: Serial,
+    /// The window or panel it belongs to.
+    pub root: WlSurface,
 }
 
 impl XdgShellHandler for Winux {
@@ -146,7 +148,7 @@ impl XdgShellHandler for Winux {
         }
         let seat = self.seat.clone();
         let Ok(mut grab) =
-            self.popups.grab_popup(KeyboardFocus::Wayland(root), kind, &seat, serial)
+            self.popups.grab_popup(KeyboardFocus::Wayland(root.clone()), kind, &seat, serial)
         else {
             return;
         };
@@ -166,7 +168,7 @@ impl XdgShellHandler for Winux {
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
-        self.menu = Some(Menu { grab, serial });
+        self.menu = Some(Menu { grab, serial, root });
     }
 }
 

@@ -57,7 +57,7 @@ fn collect(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             if depth > 0 {
                 collect(&path, depth - 1, found);
             }
-        } else if is_picture(&path) {
+        } else if is_picture(&path) && path.is_file() {
             found.push(path);
         }
     }
@@ -79,6 +79,9 @@ pub fn preview(path: &Path) -> Option<Handle> {
 
 /// Whether the wallpaper can be read from this file, as far as its beginning tells.
 pub fn check(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err("there is no such file".into());
+    }
     let reader = ImageReader::open(path).and_then(ImageReader::with_guessed_format);
     let size = reader.map_err(|err| err.to_string())?.into_dimensions();
     size.map(|_| ()).map_err(|_| "this is not a JPEG, PNG or WebP picture".into())

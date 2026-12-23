@@ -65,16 +65,21 @@ pub fn speaker(view: &SoundView, bar: Id, open: bool) -> Option<Element<'_, Mess
     Some(mouse_area(button).on_scroll(Message::ScrollVolume).into())
 }
 
+/// With many devices the menu has to be scrolled.
+const HIGHEST: f32 = 480.0;
+
 pub fn sound_menu_height(view: &SoundView) -> f32 {
     let kinds = [Kind::Output, Kind::Input].map(|kind| view.sound.devices(kind).len());
     let used = kinds.into_iter().filter(|&count| count > 0);
-    used.map(|count| SLIDER + count as f32 * ROW + GAP).sum::<f32>() + GAP
+    let height = used.map(|count| SLIDER + count as f32 * ROW + GAP).sum::<f32>() + GAP;
+    height.min(HIGHEST)
 }
 
 pub fn sound_menu(view: &SoundView) -> Element<'_, Message> {
     let kinds = [Kind::Output, Kind::Input].into_iter();
     let kinds = kinds.filter(|&kind| !view.sound.devices(kind).is_empty());
-    container(column(kinds.map(|kind| view.view_kind(kind).map(Message::Sound))).spacing(GAP))
+    let kinds = column(kinds.map(|kind| view.view_kind(kind).map(Message::Sound))).spacing(GAP);
+    container(widget::scrollable(kinds))
         .padding(Padding::from([GAP, 6.0]))
         .style(style::menu)
         .width(Length::Fill)

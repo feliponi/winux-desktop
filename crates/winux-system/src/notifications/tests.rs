@@ -151,3 +151,29 @@ fn pictures_must_be_what_they_say() {
         assert_eq!(wrong, None);
     }
 }
+
+#[tokio::test]
+async fn odd_and_too_many_ones_do_no_harm() {
+    with_server(async |_, _send, mut states, program| {
+        let long = "x".repeat(300);
+        let actions = [&*long, "Too long", "ok", "One\ntwo"];
+        let hints = HashMap::from([("desktop-entry", Variant::from(&*long))]);
+        program.notify(0, ("Two\nlines", &"<".repeat(1 << 20)), &actions, hints).await;
+        let event = states.wait(|event| shown(event).is_some()).await;
+        let first = shown(&event).unwrap();
+        assert_eq!((&*first.title, first.body.chars().count()), ("Two lines", BODY + 1));
+        assert_eq!(first.actions, [("ok".to_string(), "One two".to_string())]);
+        assert_eq!(first.desktop_entry, None);
+
+        let body = ("Mail", 0_u32, "", "a", "", [""; 0], HashMap::<&str, Variant<'_>>::new(), -1);
+        let mut refused = 0;
+        for _ in 0..3 * BURST {
+            refused += usize::from(program.proxy.call::<_, _, u32>("Notify", &body).await.is_err());
+        }
+        assert!(refused > 0);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        program.notify(0, ("Later", ""), &[], HashMap::new()).await;
+        states.wait(|event| shown(event).is_some_and(|it| it.title == "Later")).await;
+    })
+    .await;
+}

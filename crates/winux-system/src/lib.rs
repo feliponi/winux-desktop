@@ -8,17 +8,18 @@ pub mod notifications;
 mod objects;
 mod pause;
 mod service;
+mod signals;
 pub mod sound;
 #[cfg(test)]
 mod testing;
 
-use std::{io, thread};
+use std::{io, thread, time::Duration};
 
 use bluetooth::Bluetooth;
 use network::Network;
 use sound::Sound;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use zbus::Connection;
+use zbus::{Connection, connection::Builder};
 
 pub use battery::Battery;
 
@@ -84,6 +85,9 @@ impl System {
     }
 }
 
+/// A service that takes longer to answer hangs. Connecting to Bluetooth devices takes a while.
+const ANSWER: Duration = Duration::from_secs(90);
+
 /// Follows the services on threads of its own and reports what changes. Without a system bus there
 /// are no services: that is logged and nothing else happens.
 ///
@@ -102,7 +106,7 @@ pub fn start(
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     thread::Builder::new().name("system".into()).spawn(move || {
         let services = async {
-            let bus = match Connection::system().await {
+            let bus = match Builder::system().method_timeout(ANSWER).build().await {
                 Ok(bus) => bus,
                 Err(err) => {
                     tracing::warn!("no connection to the system's services: {err}");

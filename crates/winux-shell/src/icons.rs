@@ -3,7 +3,7 @@
 use std::{fs, path::Path, process::Command};
 
 use iced::widget::image::Handle;
-use image::{DynamicImage, ImageReader, RgbaImage, imageops::FilterType};
+use image::{DynamicImage, ImageReader, Limits, RgbaImage, imageops::FilterType};
 pub use winux_ui::symbol;
 use winux_ui::{SIZE, from_svg};
 
@@ -36,12 +36,19 @@ pub const GEAR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 <path d="M32 5 V16 M32 48 V59 M5 32 H16 M48 32 H59 M13 13 L21 21 M43 43 L51 51 M13 51 L21 43 M43 21 L51 13" stroke="#4a5563" stroke-width="9" stroke-linecap="round"/>
 <circle cx="32" cy="32" r="15" fill="#eef2f8" stroke="#4a5563" stroke-width="9"/></svg>"##;
 
+/// In bytes.
+const LARGEST: u64 = 16 << 20;
+
 /// Finds and decodes an icon. Slow, so not for the interface's own thread.
 pub fn load(name: &str, theme: &str) -> Option<Handle> {
     let Some(path) = winux_apps::find_icon(name, SIZE as u16, theme) else {
         return if name == SETTINGS { symbol(GEAR) } else { None };
     };
-    let icon = if path.extension().is_some_and(|extension| extension == "svg") {
+    // Programs may name any file for their notifications.
+    let usable = fs::metadata(&path).is_ok_and(|it| it.is_file() && it.len() <= LARGEST);
+    let icon = if !usable {
+        None
+    } else if path.extension().is_some_and(|extension| extension == "svg") {
         fs::read(&path).ok().and_then(|data| from_svg(&data))
     } else {
         from_picture(&path)
@@ -53,8 +60,13 @@ pub fn load(name: &str, theme: &str) -> Option<Handle> {
 }
 
 fn from_picture(path: &Path) -> Option<Handle> {
-    let picture = ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
-    Some(shrink(&picture))
+    let mut picture = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(128 << 20);
+    picture.limits(limits);
+    Some(shrink(&picture.decode().ok()?))
 }
 
 /// From red, green, blue and opacity of each pixel.

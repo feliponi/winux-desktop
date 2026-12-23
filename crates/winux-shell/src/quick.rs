@@ -158,10 +158,15 @@ impl Shell {
         sound.into_iter().chain(brightness).collect()
     }
 
+    pub fn quick_height(&self) -> f32 {
+        // The same on every screen.
+        let tiles = self.bars.first().map_or(0, |bar| self.tiles(bar.id).len());
+        let rows = tiles.div_ceil(2) as f32;
+        2.0 * PADDING + rows * (TILE + GAP) + self.levels().len() as f32 * LEVEL + FOOT
+    }
+
     pub fn quick_settings(&self, bar: &Bar) -> NewLayerShellSettings {
-        let rows = self.tiles(bar.id).len().div_ceil(2) as f32;
-        let height =
-            2.0 * PADDING + rows * (TILE + GAP) + self.levels().len() as f32 * LEVEL + FOOT;
+        let height = self.quick_height();
         NewLayerShellSettings {
             size: LayerSize::px(WIDTH as u32, height as u32),
             layer: Layer::Overlay,

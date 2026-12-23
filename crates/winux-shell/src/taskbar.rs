@@ -177,23 +177,27 @@ impl Shell {
         .into()
     }
 
-    pub fn popup_settings(&self, popup: &Popup, bar: &Bar) -> IcedNewPopupSettings {
-        let (width, height, left, button) = match &popup.menu {
+    pub fn popup_height(&self, popup: &Popup) -> f32 {
+        match &popup.menu {
             Menu::Item(menu) => {
-                let commands = || commands(menu).len();
-                let rows = if menu.commands { commands() } else { menu.item.windows.len() };
+                let rows =
+                    if menu.commands { commands(menu).len() } else { menu.item.windows.len() };
+                rows as f32 * ROW + 2.0 * MENU_PADDING
+            }
+            Menu::Sound => self.sound.as_ref().map_or(0.0, status::sound_menu_height),
+            Menu::Bluetooth => self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height),
+        }
+    }
+
+    pub fn popup_settings(&self, popup: &Popup, bar: &Bar) -> IcedNewPopupSettings {
+        let height = self.popup_height(popup);
+        let (width, left, button) = match &popup.menu {
+            Menu::Item(menu) => {
                 let slots = self.slots(bar);
-                let height = rows as f32 * ROW + 2.0 * MENU_PADDING;
-                (MENU_WIDTH, height, slots.left(menu.index + 1), slots.width)
+                (MENU_WIDTH, slots.left(menu.index + 1), slots.width)
             }
-            Menu::Sound => {
-                let height = self.sound.as_ref().map_or(0.0, status::sound_menu_height);
-                (status::MENU, height, self.status_left(bar, 3), status::BUTTON)
-            }
-            Menu::Bluetooth => {
-                let height = self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height);
-                (status::MENU, height, self.status_left(bar, 1), status::BUTTON)
-            }
+            Menu::Sound => (status::MENU, self.status_left(bar, 3), status::BUTTON),
+            Menu::Bluetooth => (status::MENU, self.status_left(bar, 1), status::BUTTON),
         };
         IcedNewPopupSettings::new(
             bar.id,

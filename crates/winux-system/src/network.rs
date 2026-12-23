@@ -3,17 +3,11 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
-    time::Duration,
 };
 
-use futures_util::{FutureExt, StreamExt};
-use tokio::{
-    sync::{Mutex, mpsc::UnboundedReceiver},
-    time::sleep,
-};
+use tokio::sync::{Mutex, mpsc::UnboundedReceiver};
 use zbus::{
-    Connection, MatchRule, Message, MessageStream, ObjectPath, OwnedObjectPath, OwnedVariant,
-    Variant,
+    Connection, MatchRule, Message, ObjectPath, OwnedObjectPath, OwnedVariant, Variant,
     fdo::{ManagedObjects, ObjectManagerProxy},
     message::Type,
     proxy,
@@ -22,6 +16,7 @@ use zbus::{
 use crate::{
     objects::{flag, has, property},
     service,
+    signals::Signals,
 };
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -32,9 +27,6 @@ const I_WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const I_ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const I_ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const I_SAVED: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-/// Changes come in groups. Wait this long for the rest of one.
-const GROUP: Duration = Duration::from_millis(100);
-
 /// Settings of a connection: sections with named values.
 type Settings<V> = HashMap<String, HashMap<String, V>>;
 
@@ -66,12 +58,13 @@ pub struct WifiNetwork {
     pub link: Link,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The greatest is preferred if networks of one name differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Security {
     Open,
-    Password,
     /// Needs more than a password, or is too old to be safe.
     Other,
+    Password,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,7 +165,7 @@ async fn watch(
     report: &dyn Fn(Network),
 ) -> zbus::Result<()> {
     let rule = MatchRule::builder().msg_type(Type::Signal).sender(SERVICE).build()?;
-    let mut signals = MessageStream::for_match_rule(rule, bus, None).await?;
+    let mut signals = Signals::listen(bus, rule, kind).await?;
     let objects = ObjectManagerProxy::builder(bus)
         .destination(SERVICE)
         .path("/org/freedesktop")
@@ -199,34 +192,19 @@ async fn watch(
                 let Some(request) = request else { return std::future::pending().await };
                 client.handle(request).await;
             }
-            // Only the wait may be interrupted: a request must not lose a signal.
-            more = relevant(&mut signals) => {
-                let Some(mut settings_changed) = more else { return Ok(()) };
-                sleep(GROUP).await;
-                while let Some(Some(message)) = signals.next().now_or_never() {
-                    settings_changed |= message.is_ok_and(|it| kind(&it) == Some(Change::Settings));
-                }
-                if settings_changed {
-                    client.names.clear();
-                }
-            }
+            change = signals.next() => match change {
+                Some(Change::State) => {}
+                Some(Change::Settings) => client.names.clear(),
+                None => return Ok(()),
+            },
         }
     }
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Change {
     State,
     Settings,
-}
-
-/// Waits for a signal that matters, and tells whether saved settings changed. `None` at the end.
-async fn relevant(signals: &mut MessageStream) -> Option<bool> {
-    loop {
-        if let Some(change) = signals.next().await?.ok().as_ref().and_then(kind) {
-            return Some(change == Change::Settings);
-        }
-    }
 }
 
 /// NetworkManager also reports traffic, addresses, and when it last heard of each network.
@@ -303,14 +281,29 @@ impl Client<'_> {
     async fn fail(&mut self, name: String, added: Option<OwnedObjectPath>) -> zbus::Result<()> {
         tracing::info!("could not connect to a wireless network");
         self.failed = Some(name);
-        if let Some(added) = added {
-            if let Err(err) = self.saved(&added).await?.delete().await {
-                tracing::warn!("could not forget the settings that failed: {err}");
-            }
-            // Until the service has told, it would still count as known.
-            self.names.remove(&added);
+        self.forget(added).await
+    }
+
+    /// Deletes the settings that were made for an attempt.
+    async fn forget(&mut self, added: Option<OwnedObjectPath>) -> zbus::Result<()> {
+        let Some(added) = added else { return Ok(()) };
+        if let Err(err) = self.saved(&added).await?.delete().await {
+            tracing::warn!("could not forget the settings that failed: {err}");
+        }
+        // Until the service has told, it would still count as known.
+        self.names.remove(&added);
+        for found in self.view.found.values_mut() {
+            found.saved.take_if(|saved| *saved == added);
         }
         Ok(())
+    }
+
+    /// Ends an attempt because the user wants something else.
+    async fn give_up(&mut self) {
+        let added = self.attempt.take().and_then(|attempt| attempt.added);
+        if let Err(err) = self.forget(added).await {
+            tracing::warn!("could not give up connecting: {err}");
+        }
     }
 
     async fn handle(&mut self, request: Request) {
@@ -325,15 +318,16 @@ impl Client<'_> {
                 Ok(())
             }
             Request::Disconnect => {
-                self.attempt = None;
-                match &self.view.active {
+                let result = match &self.view.active {
                     Some(active) => self.manager.deactivate_connection(active).await,
                     None => Ok(()),
-                }
+                };
+                self.give_up().await;
+                result
             }
             Request::Connect(name, password) => {
                 self.failed = None;
-                self.attempt = None;
+                self.give_up().await;
                 match self.connect(&name, password).await {
                     Ok(attempt) => {
                         self.attempt = attempt;
@@ -366,6 +360,10 @@ impl Client<'_> {
         let (Some(device), Some(found)) = (&self.view.device, self.view.found.get(name)) else {
             return Ok(None);
         };
+        // The secured network was replaced by an open one of the same name.
+        if password.is_some() && found.security == Security::Open {
+            return Err(zbus::Error::Failure("this network takes no password".into()));
+        }
         let name = name.to_string();
         if let Some(saved) = &found.saved {
             if let Some(Password(password)) = password {
@@ -414,7 +412,7 @@ struct View {
 }
 
 struct Found {
-    /// The strongest one.
+    /// The strongest one of those with the best security.
     access_point: OwnedObjectPath,
     strength: u8,
     security: Security,
@@ -460,10 +458,15 @@ impl View {
             let strength = property(objects, &path, I_ACCESS_POINT, "Strength")
                 .and_then(|value| u8::try_from(value).ok())
                 .unwrap_or(0);
-            if view.found.get(&name).is_some_and(|other| other.strength >= strength) {
+            let (security, keys) = security(value("Flags"), value("WpaFlags") | value("RsnFlags"));
+            // Anybody can open a network with the name of a secured one, however strong.
+            if view
+                .found
+                .get(&name)
+                .is_some_and(|other| (other.security, other.strength) >= (security, strength))
+            {
                 continue;
             }
-            let (security, keys) = security(value("Flags"), value("WpaFlags") | value("RsnFlags"));
             let saved = names.iter().filter(|(_, other)| other.as_ref() == Some(&name));
             let saved =
                 saved.map(|(path, _)| path.clone()).min_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -480,6 +483,11 @@ impl View {
                 _ => continue,
             };
             if !paths(objects, path, I_ACTIVE, "Devices").contains(device) {
+                continue;
+            }
+            // A VPN lists the adapter that it goes through.
+            let kind = property(objects, path, I_ACTIVE, "Type");
+            if kind.is_some_and(|kind| <&str>::try_from(kind) != Ok("802-11-wireless")) {
                 continue;
             }
             view.active = Some(path.clone());

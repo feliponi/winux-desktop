@@ -1,10 +1,11 @@
 //! Notifications: banners in the corner, and a panel with those that are still open.
 
-use std::time::Duration;
+use std::{sync::mpsc, time::Duration};
 
 use chrono::{DateTime, Local};
 use iced::{
     Alignment, Element, Length, Padding, Task,
+    futures::channel::mpsc::{UnboundedSender, unbounded},
     widget::{button, column, container, image, mouse_area, row, scrollable, space, text},
     window::Id,
 };
@@ -19,6 +20,7 @@ use crate::{
     app::{Bar, Message, Shell, close},
     icons,
     layout::BAR,
+    network::NetworkMenu,
 };
 
 const WIDTH: f32 = 360.0;
@@ -33,8 +35,11 @@ const KEPT: usize = 50;
 /// How much longer a banner stays that the pointer was on.
 const HOVERED: Duration = Duration::from_secs(2);
 
-#[derive(Default)]
 pub struct Notifications {
+    /// Draws pictures away from the interface's thread: files and icon themes may be slow.
+    painter: mpsc::SyncSender<Work>,
+    /// How many there were so far.
+    count: u64,
     /// The latest first.
     entries: Vec<Entry>,
     banners: Vec<Banner>,
@@ -43,7 +48,47 @@ pub struct Notifications {
     pub panel: Option<Panel>,
 }
 
+/// Pictures that wait to be drawn. With more, some notifications go without.
+const WAITING: usize = 16;
+
+struct Work {
+    id: u32,
+    entry: u64,
+    icon: Icon,
+    fallback: Option<String>,
+    done: UnboundedSender<Message>,
+}
+
+fn paint(work: mpsc::Receiver<Work>) {
+    let mut theme = None;
+    for Work { id, entry, icon, fallback, done } in work {
+        let mut load = |name: String| icons::load(&name, theme.get_or_insert_with(icons::theme));
+        let found = match icon {
+            Icon::Picture { width, height, pixels } => icons::from_pixels(width, height, pixels),
+            Icon::Named(name) => load(name),
+            Icon::None => None,
+        };
+        if let Some(icon) = found.or_else(|| fallback.and_then(load)) {
+            let _ = done.unbounded_send(Message::Notification(Action::Icon(id, entry, icon)));
+        }
+    }
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        let (painter, work) = mpsc::sync_channel(WAITING);
+        let thread = std::thread::Builder::new().name("pictures".into());
+        if let Err(err) = thread.spawn(move || paint(work)) {
+            tracing::warn!("notifications will have no pictures: {err}");
+        }
+        let (entries, banners) = (Vec::new(), Vec::new());
+        Self { painter, count: 0, entries, banners, quiet: false, panel: None }
+    }
+}
+
 struct Entry {
+    /// Tells it from an earlier one with the same id.
+    number: u64,
     notification: Notification,
     icon: Option<image::Handle>,
     time: DateTime<Local>,
@@ -54,8 +99,8 @@ struct Banner {
     surface: Id,
     bar: Id,
     notification: u32,
-    /// Its place, counted from the taskbar.
-    slot: usize,
+    /// Its distance from the lowest place.
+    above: f32,
     hovered: bool,
     /// Counts new texts, each of which starts the time anew.
     version: u32,
@@ -75,7 +120,8 @@ pub enum Action {
     Button(u32, String),
     Dismiss(u32),
     Clear,
-    Icon(u32, image::Handle),
+    /// A picture for the notification with this id and number.
+    Icon(u32, u64, image::Handle),
     /// The time of a banner is over, unless it has a newer version.
     Timeout(Id, u32),
     Hover(Id, bool),
@@ -113,11 +159,20 @@ impl Notifications {
         Some(self.banners.remove(index).surface)
     }
 
-    /// A place for one more banner, and the notification that has to give it up.
-    fn slot(&self) -> (usize, Option<u32>) {
-        let free = (0..BANNERS).find(|slot| self.banners.iter().all(|it| it.slot != *slot));
-        if let Some(free) = free {
-            return (free, None);
+    /// The lowest free place for one more banner that is at least this high.
+    fn place(&self, lowest: f32) -> f32 {
+        let step = BANNER + GAP;
+        let mut taken: Vec<_> = self.banners.iter().map(|banner| banner.above).collect();
+        taken.sort_by(f32::total_cmp);
+        taken.into_iter().fold(lowest, |place, other| {
+            if (place - other).abs() < step { other + step } else { place }
+        })
+    }
+
+    /// The notification that has to give up its banner for another.
+    fn loser(&self) -> Option<u32> {
+        if self.banners.len() < BANNERS {
+            return None;
         }
         let critical = |banner: &&Banner| {
             self.find(banner.notification).is_some_and(|entry| entry.notification.critical)
@@ -125,13 +180,13 @@ impl Notifications {
         // They are in the order of their appearance.
         let oldest = self.banners.iter().find(|banner| !critical(banner));
         let oldest = oldest.unwrap_or(&self.banners[0]);
-        (oldest.slot, Some(oldest.notification))
+        Some(oldest.notification)
     }
 }
 
 impl Shell {
     pub fn on_notification(&mut self, event: Event) -> Task<Message> {
-        let notification = match event {
+        let mut notification = match event {
             Event::Show(notification) => notification,
             Event::Withdraw(id) => return close_all(self.notifications.remove(id)),
         };
@@ -144,11 +199,14 @@ impl Shell {
             return close_all(self.notifications.remove(id));
         }
         let duration = (!notification.critical).then_some(notification.duration);
-        let icon = self.notification_icon(&notification);
+        let icon = self.notification_icon(&mut notification);
+        let bar = self.bars.first();
+        let lowest = bar.map_or(0.0, |bar| self.used_corner(bar));
         let center = &mut self.notifications;
+        let number = center.count;
         center.entries.retain(|entry| entry.notification.id != id);
         let (time, seen) = (Local::now(), center.panel.is_some());
-        center.entries.insert(0, Entry { notification, icon: None, time, seen });
+        center.entries.insert(0, Entry { number, notification, icon: None, time, seen });
         let mut tasks = vec![icon];
         while center.entries.len() > KEPT {
             let oldest = center.entries.last().expect("there are many").notification.id;
@@ -164,20 +222,23 @@ impl Shell {
             tasks.push(timeout(banner.surface, banner.version, duration));
             return Task::batch(tasks);
         }
-        let Some(bar) = self.bars.first() else { return Task::batch(tasks) };
-        let (slot, loser) = center.slot();
-        if let Some(loser) = loser {
+        let Some(bar) = bar else { return Task::batch(tasks) };
+        if let Some(loser) = center.loser() {
             tasks.push(close_all(center.take_banner(loser)));
             if center.find(loser).is_some_and(|entry| entry.notification.transient) {
                 center.remove(loser);
                 self.system.notification(Request::Expire(loser));
             }
         }
+        let above = center.place(lowest);
+        if above + BANNER + 2.0 * MARGIN > bar.screen_height - BAR {
+            // No room, so it waits in the list.
+            return Task::batch(tasks);
+        }
         let surface = Id::unique();
         let banner =
-            Banner { surface, bar: bar.id, notification: id, slot, hovered: false, version: 0 };
+            Banner { surface, bar: bar.id, notification: id, above, hovered: false, version: 0 };
         center.banners.push(banner);
-        let above = slot as f32 * (BANNER + GAP);
         let settings = settings(bar, BANNER, above, KeyboardInteractivity::None);
         tasks.push(Task::done(Message::NewLayerShell { settings, id: surface }));
         tasks.push(timeout(surface, 0, duration));
@@ -207,8 +268,9 @@ impl Shell {
                 }
                 close_all(center.banners.drain(..).map(|banner| banner.surface))
             }
-            Action::Icon(id, icon) => {
-                if let Some(entry) = center.entries.iter_mut().find(|it| it.notification.id == id) {
+            Action::Icon(id, number, icon) => {
+                let same = |it: &&mut Entry| it.notification.id == id && it.number == number;
+                if let Some(entry) = center.entries.iter_mut().find(same) {
                     entry.icon = Some(icon);
                 }
                 Task::none()
@@ -260,29 +322,36 @@ impl Shell {
         Task::batch([close_all(banner), self.close_notifications()])
     }
 
-    /// Finds the picture away from this thread: files and icon themes may be slow.
-    fn notification_icon(&self, notification: &Notification) -> Task<Message> {
+    /// Takes the picture out of a notification and has it drawn.
+    fn notification_icon(&mut self, notification: &mut Notification) -> Task<Message> {
         let entry = notification.desktop_entry.as_deref().and_then(|entry| self.app(entry));
         let app = entry.or_else(|| {
             self.apps.iter().find(|app| app.name.eq_ignore_ascii_case(&notification.app))
         });
         let fallback = app.and_then(|app| app.icon.clone());
-        let (id, icon) = (notification.id, notification.icon.clone());
-        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
-        std::thread::spawn(move || {
-            let load = |name: String| icons::load(&name, &icons::theme());
-            let found = match icon {
-                Icon::Picture { width, height, pixels } => {
-                    icons::from_pixels(width, height, pixels)
-                }
-                Icon::Named(name) => load(name),
-                Icon::None => None,
-            };
-            if let Some(icon) = found.or_else(|| fallback.and_then(load)) {
-                let _ = sender.unbounded_send(Message::Notification(Action::Icon(id, icon)));
-            }
-        });
+        let icon = std::mem::replace(&mut notification.icon, Icon::None);
+        let center = &mut self.notifications;
+        center.count += 1;
+        let (done, receiver) = unbounded();
+        let work = Work { id: notification.id, entry: center.count, icon, fallback, done };
+        if center.painter.try_send(work).is_err() {
+            tracing::debug!("too many pictures at once");
+        }
         Task::stream(receiver)
+    }
+
+    /// How much of the corner a panel or menu takes. Banners must not cover it.
+    fn used_corner(&self, bar: &Bar) -> f32 {
+        let height = if let Some(popup) = self.popup.as_ref().filter(|it| it.bar == bar.id) {
+            self.popup_height(popup)
+        } else if self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar.id) {
+            self.quick_height()
+        } else if self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar.id) {
+            NetworkMenu::height(bar)
+        } else {
+            return 0.0;
+        };
+        height + GAP
     }
 
     fn toggle_notifications(&mut self, bar: Id) -> Task<Message> {
@@ -467,24 +536,34 @@ mod tests {
                 resident: false,
                 duration: Duration::ZERO,
             };
-            let entry = Entry { notification, icon: None, time: Local::now(), seen: false };
+            let entry =
+                Entry { number: 0, notification, icon: None, time: Local::now(), seen: false };
             center.entries.insert(0, entry);
             let (surface, bar) = (Id::unique(), Id::unique());
-            let (slot, hovered, version) = (index, false, 0);
-            center.banners.push(Banner { surface, bar, notification: id, slot, hovered, version });
+            let (above, hovered, version) = (index as f32 * (BANNER + GAP), false, 0);
+            center.banners.push(Banner { surface, bar, notification: id, above, hovered, version });
         }
         center
     }
 
     #[test]
     fn a_new_banner_takes_a_free_place_or_that_of_the_oldest() {
-        assert_eq!(center(&[]).slot(), (0, None));
+        let step = BANNER + GAP;
+        assert_eq!((center(&[]).loser(), center(&[]).place(0.0)), (None, 0.0));
         let mut some = center(&[false, false, false]);
-        assert_eq!(some.slot(), (0, Some(1)));
+        assert_eq!(some.loser(), Some(1));
         some.remove(2);
-        assert_eq!(some.slot(), (1, None));
-        assert_eq!(center(&[true, false, true]).slot(), (1, Some(2)));
-        assert_eq!(center(&[true, true, true]).slot(), (0, Some(1)));
+        assert_eq!((some.loser(), some.place(0.0)), (None, step));
+        assert_eq!(center(&[true, false, true]).loser(), Some(2));
+        assert_eq!(center(&[true, true, true]).loser(), Some(1));
+    }
+
+    #[test]
+    fn a_new_banner_stays_above_an_open_panel() {
+        let step = BANNER + GAP;
+        assert_eq!(center(&[]).place(300.0), 300.0);
+        // The second banner is partly behind the panel and partly above.
+        assert_eq!(center(&[false, false]).place(200.0), 2.0 * step);
     }
 
     #[test]

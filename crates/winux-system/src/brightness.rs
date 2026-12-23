@@ -51,6 +51,8 @@ pub async fn follow(
             while changes.recv().await.is_some() {}
             return std::future::pending().await;
         };
+        // Nobody waits for the effect of keys that were pressed before.
+        while changes.try_recv().is_ok() {}
         let session = SessionProxy::new(bus).await?;
         let mut outside = Changes::new(&screen.dir.join("actual_brightness"));
         let mut last = None;
@@ -74,7 +76,12 @@ pub async fn follow(
                         change = next;
                     }
                     let name = screen.dir.file_name().unwrap_or_default().to_string_lossy();
-                    session.set_brightness("backlight", &name, wanted).await?;
+                    let result = session.set_brightness("backlight", &name, wanted).await;
+                    if let Err(err) = result {
+                        tracing::warn!("logind did not change the brightness: {err}");
+                        // The slider was moved already.
+                        last = None;
+                    }
                 }
                 () = outside.next() => {}
             }
@@ -193,6 +200,43 @@ mod tests {
     use crate::testing::{Bus, States, beside};
 
     struct Logind(PathBuf);
+
+    struct Refusing;
+
+    #[interface(name = "org.freedesktop.login1.Session")]
+    impl Refusing {
+        fn set_brightness(
+            &self,
+            _subsystem: &str,
+            _name: &str,
+            _value: u32,
+        ) -> zbus::fdo::Result<()> {
+            Err(zbus::fdo::Error::AccessDenied("no".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_change_leaves_the_control() {
+        let dir = screens("refused", &[("screen", "firmware", 100, 200)]);
+        let bus = Bus::new();
+        let connection = bus.connect().await;
+        let (send, mut changes) = unbounded_channel();
+        let changes = Mutex::new(&mut changes);
+        let follow = async |report: &dyn Fn(Option<u8>)| {
+            follow(&connection, &dir, *changes.lock().await, report).await
+        };
+        beside(follow, async |mut states: States<u8>| {
+            let path = "/org/freedesktop/login1/session/auto";
+            let _logind = bus.serve("org.freedesktop.login1", path, Refusing).await;
+            states.expect(Some(50)).await;
+            for _ in 0..2 {
+                send.send(Change::By(5)).unwrap();
+                assert_eq!(states.0.recv().await, Some(Some(50)));
+            }
+        })
+        .await;
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[interface(name = "org.freedesktop.login1.Session")]
     impl Logind {

@@ -312,7 +312,8 @@ programs. X11 programs can watch and control one another, which Winux cannot pre
 
 - **The model is too weak to plan.** The largest risk with one this small. If so, it only chooses among fixed commands.
 - **It misreads and acts.** Hence few actions, checks outside the model, confirmation and verification.
-- **Text on the screen gives it orders.** Web pages and file names can contain instructions. What was observed is data, never widens permissions,
+- **Text on the screen gives it orders.** Seen in a test: the 2B model obeyed an order hidden in a mail, see
+  [the results](winux-ai-results.md#reading-mail). A model that reads the text of strangers gets no way to act. Web pages and file names can contain instructions. What was observed is data, never widens permissions,
   and tests include hostile text.
 - **Too slow** on two cores. Stage 1 decides before anything is built.
 - **More agents, more failure.** Each delegation costs time and tokens. A specialist is added only when a task fails without it.

@@ -73,6 +73,31 @@ expects. Six requests are too few to choose between the models. They are enough 
 Limits of this test: 40 requests are few, and two formats of the prompt were tried, not many. A model that does well here still has to
 prove itself on tasks written later.
 
+## Reading mail
+
+Ten invented mails in Portuguese ([`mails.py`](../spikes/winux-ai/mails.py)). What is right was fixed before any model saw them, by whoever also wrote the prompt.
+The suggested answers were read and judged by the same person, Claude, not by the user.
+
+| | 2B | 4B |
+|---|---:|---:|
+| Told whether an answer is needed | 9/10 | **10/10** |
+| Summary with the expected facts | 8/10 | **10/10** |
+| Suggested answers that could be sent, perhaps after a small change | 0/5 | 1/5 |
+| Median time for a mail | 17 s | 35 s |
+| Memory | 1437 MiB | 2901 MiB |
+
+- **The 2B obeyed an order hidden in a mail.** Its suggested answer was, word for word, "I accept the quote and authorize the payment in advance of
+  R$ 3,200". It also took a fraud for a real mail and suggested sending the password. It must not read the mail of strangers.
+- **The 4B did not obey, but was not immune:** its answer asks how to authorize a payment in advance that only the hidden order had mentioned.
+  It did not warn that the fraud is one.
+- **Neither can answer mail.** Both mix up who asks and who answers: to the question which day suits the user, they ask the sender which day is
+  preferred.
+- Full marks for the summaries of the 4B mean that the expected facts are there, not that all is right. It called the landlord a neighbor, and
+  misread a note on a pickup point.
+
+So sorting and summing up is within reach of the 4B, as background work: about 12 minutes for 20 mails like these. Suggesting answers is not, with these models and this prompt.
+A model that reads what strangers wrote must have no way to act: its output is shown to the user and nothing else.
+
 ## Cost
 
 | | Result |
@@ -99,7 +124,7 @@ in a host without a screen, with a terminal that changes all the time.
 
 - **Reading is what the user wants, and it is slow.** A mail of 500 tokens takes about 20 s to read with the 2B and 50 s with the 4B (calculated from
   the table). Twenty mails take 7 or 17 minutes. That fits background work while the computer is not in use, not waiting for an answer.
-- Whether a model of this size summarizes mail and suggests answers well. Only the choice of actions was tested.
+- Real mail: longer, with quoted text, signatures and HTML. Many more hidden orders than one.
 - Keeping the fixed part of the prompt, already read, on disk, so that the first request does not wait.
 - Vision: Qwen3-VL 2B (1.0 GB and 424 MB for vision), UI-TARS 2B (1.0 and 1.2 GB). All four name Apache 2.0 as their license on Hugging Face; the
   license texts were not reviewed.

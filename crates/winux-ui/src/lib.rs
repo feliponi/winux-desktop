@@ -7,5 +7,5 @@ pub mod style;
 mod symbols;
 mod widgets;
 
-pub use symbols::{CROSS, SIZE, from_svg, symbol};
+pub use symbols::{CROSS, SIZE, from_svg, handle, symbol};
 pub use widgets::{ROW, action, entry, hint, switch};

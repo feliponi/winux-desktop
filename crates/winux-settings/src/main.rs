@@ -48,8 +48,10 @@ fn main() -> iced::Result {
     iced::application(move || Settings::new(page), Settings::update, Settings::view)
         .title("Settings")
         .subscription(Settings::subscription)
+        .theme(|settings: &Settings| style::theme(settings.config.appearance.transparency))
         .style(|_, _| iced::theme::Style {
-            background_color: style::SURFACE,
+            // The title bar may be transparent; the rest has its own background.
+            background_color: iced::Color::TRANSPARENT,
             text_color: style::TEXT,
         })
         .settings(iced::Settings {
@@ -63,6 +65,7 @@ fn main() -> iced::Result {
             min_size: Some(Size::new(620.0, 400.0)),
             // Drawn here: Winux leaves the title bar to the programs.
             decorations: false,
+            transparent: true,
             platform_specific: window::settings::PlatformSpecific {
                 application_id: APP_ID.into(),
                 ..Default::default()
@@ -78,15 +81,19 @@ pub enum Page {
     Taskbar,
     Sound,
     Network,
+    Appearance,
+    Weather,
     About,
 }
 
 /// With their titles, and their names on the command line.
-const PAGES: [(Page, &str, &str); 5] = [
+const PAGES: [(Page, &str, &str); 7] = [
     (Page::Wallpaper, "Wallpaper", "wallpaper"),
     (Page::Taskbar, "Taskbar", "taskbar"),
     (Page::Sound, "Sound", "sound"),
     (Page::Network, "Network", "network"),
+    (Page::Appearance, "Appearance", "appearance"),
+    (Page::Weather, "Weather", "weather"),
     (Page::About, "About", "about"),
 ];
 
@@ -105,6 +112,8 @@ pub struct Settings {
     pictures: Vec<(PathBuf, image::Handle)>,
     /// The path that is being typed.
     typed: String,
+    /// The same for the city of the weather, if it was changed.
+    city: Option<String>,
     facts: Vec<(&'static str, String)>,
 }
 
@@ -123,6 +132,9 @@ pub enum Message {
     Color(Color),
     Typed(String),
     SubmitPath,
+    City(String),
+    SubmitCity,
+    Transparency(bool),
     Align(winux_config::Alignment),
     Unpin(String),
     Sound(sound::Request),
@@ -184,6 +196,7 @@ impl Settings {
             apps: Vec::new(),
             pictures: Vec::new(),
             typed: String::new(),
+            city: None,
             facts: about::facts(),
         };
         settings.scan();
@@ -264,6 +277,15 @@ impl Settings {
                     return self.update(Message::Image(path));
                 }
             }
+            Message::City(city) => self.city = Some(city),
+            Message::SubmitCity => {
+                if let Some(city) = self.city.take() {
+                    self.save(|path| winux_config::save_city(path, &city));
+                }
+            }
+            Message::Transparency(on) => {
+                self.save(|path| winux_config::save_transparency(path, on));
+            }
             Message::Align(alignment) => {
                 self.save(|path| winux_config::save_alignment(path, alignment));
             }
@@ -342,7 +364,9 @@ impl Settings {
         let corner = mouse_area(space().width(14).height(14))
             .interaction(iced::mouse::Interaction::ResizingDiagonallyDown)
             .on_press(Message::Window(Button::Resize));
-        column![title_bar(), body, container(corner).align_right(Length::Fill)].into()
+        let page = column![body, container(corner).align_right(Length::Fill)];
+        column![container(title_bar()).style(style::title_bar), container(page).style(style::page)]
+            .into()
     }
 }
 

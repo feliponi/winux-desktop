@@ -1,6 +1,11 @@
 //! State of the interface and how it reacts to events.
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 use chrono::{DateTime, Local, Timelike};
 use iced::{
@@ -28,15 +33,16 @@ use winux_system::{
     sound::{Kind, Request, Sound},
 };
 
-use winux_ui::{network::NetworkView, sound::SoundView};
+use winux_ui::{network::NetworkView, sound::SoundView, style};
 
 use crate::{
+    assistant::{self, Next, Request as Question, Skies},
     bluetooth::BluetoothView,
     icons::SETTINGS,
     layout::BAR,
     network::NetworkMenu,
     notifications::{Action as NotificationAction, Notifications},
-    quick::{QuickMenu, Symbols},
+    quick::{self, QuickMenu, Symbols},
     recent,
     start::{self, Start},
     status::{self, BatteryView},
@@ -66,6 +72,9 @@ pub struct Shell {
     pub sound: Option<SoundView>,
     pub brightness: Option<u8>,
     pub symbols: Symbols,
+    pub skies: Skies,
+    /// Tells the styles whether surfaces are transparent.
+    pub theme: iced::Theme,
     pub quick_menu: Option<QuickMenu>,
     pub notifications: Notifications,
     pub bluetooth: Option<BluetoothView>,
@@ -131,10 +140,18 @@ pub enum Message {
     /// A mouse button was released on a surface.
     Clicked(Id),
     Scrolled(f32),
+    /// The request in the search field was clicked.
+    Ask,
+    /// The text in the field for the city changed.
+    City(String),
+    /// With the city, if the user was asked for it.
+    Answer(Option<String>, winux_assistant::weather::Answer),
     /// Left click on a button of the taskbar on this surface, by position.
     Item(Id, usize),
     /// Right click.
     ItemMenu(Id, usize),
+    /// Right click elsewhere, this far from the left.
+    BarMenu(Id, f32),
     Launch(String),
     Pin(String, bool),
     Activate(u64),
@@ -152,6 +169,7 @@ impl Shell {
     ) -> (Self, Task<Message>) {
         let recent_path = recent::default_path();
         let shell = Self {
+            theme: style::theme(config.appearance.transparency),
             config,
             config_path,
             control,
@@ -167,6 +185,7 @@ impl Shell {
             sound: None,
             brightness: None,
             symbols: Symbols::new(),
+            skies: Skies::new(),
             quick_menu: None,
             notifications: Notifications::default(),
             bluetooth: None,
@@ -194,6 +213,7 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
+            iced::event::listen_with(right_click),
             if self.start.is_some()
                 || self.network_menu.is_some()
                 || self.quick_menu.is_some()
@@ -242,6 +262,7 @@ impl Shell {
             Message::Config(config) => {
                 tracing::info!("the settings have changed");
                 let old = std::mem::replace(&mut self.config, config);
+                self.theme = style::theme(self.config.appearance.transparency);
                 if old.wallpaper != self.config.wallpaper {
                     self.control.set_wallpaper(self.config.wallpaper.clone());
                 }
@@ -327,6 +348,7 @@ impl Shell {
                     && !self.start_sections(&query)[0].apps.is_empty())
                 .then_some(0);
                 if let Some(start) = &mut self.start {
+                    start.question = Question::understand(&query);
                     start.query = query;
                     start.selected = selected;
                 }
@@ -339,7 +361,17 @@ impl Shell {
                 return self.close_notifications();
             }
             // A click beside the search field takes the keyboard from it.
-            Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
+            Message::Clicked(id) if self.is_start(id) => {
+                let asking = self.start.as_ref().is_some_and(Start::is_asking);
+                return operation::focus(if asking { assistant::CITY } else { start::SEARCH });
+            }
+            Message::Ask => return self.ask(),
+            Message::City(text) => {
+                if let Some(question) = self.question() {
+                    question.type_city(text);
+                }
+            }
+            Message::Answer(asked, answer) => return self.on_answer(asked, answer),
             Message::Scrolled(offset) => {
                 if let Some(start) = &mut self.start {
                     start.scroll = offset;
@@ -347,6 +379,17 @@ impl Shell {
             }
             Message::Item(bar, index) => return self.on_item(bar, index),
             Message::ItemMenu(bar, index) => return self.open_item_menu(bar, index, true),
+            Message::BarMenu(id, x) => {
+                // The panel is at the right end of its taskbar. The menu takes its place.
+                let panel = self.quick_menu.as_ref().filter(|menu| menu.id == id);
+                let bar = panel.map_or(id, |menu| menu.bar);
+                let Some(width) = self.bars.iter().find(|it| it.id == bar).map(|it| it.width)
+                else {
+                    return Task::none();
+                };
+                let x = if panel.is_some() { width - quick::REACH + x } else { x };
+                return self.open_popup(bar, Menu::Bar(x));
+            }
             Message::Launch(id) => {
                 if let Some(app) = self.app(&id) {
                     self.control.launch(app);
@@ -590,6 +633,15 @@ impl Shell {
         let sections = self.start_sections(&start.query);
         match key {
             Named::Escape => return self.close_start(),
+            Named::Enter if start.asks_next() => return self.ask(),
+            // The keys belong to the field for the city.
+            _ if start.is_asking() => {}
+            // The request is above the first program.
+            Named::ArrowUp if start.question.is_some() && start.selected == Some(0) => {
+                if let Some(start) = &mut self.start {
+                    start.selected = None;
+                }
+            }
             Named::Enter => {
                 let mut apps = sections.iter().flat_map(|section| &section.apps);
                 let app = start.selected.and_then(|selected| apps.nth(selected));
@@ -615,6 +667,53 @@ impl Shell {
             }
         }
         Task::none()
+    }
+
+    fn question(&mut self) -> Option<&mut Question> {
+        self.start.as_mut()?.question.as_mut()
+    }
+
+    /// Does what is written in the search field.
+    fn ask(&mut self) -> Task<Message> {
+        let usual = self.config.weather.city.clone();
+        let Some(question) = self.question() else { return Task::none() };
+        match question.submit(usual.as_deref()) {
+            Next::Nothing => Task::none(),
+            Next::AskCity => operation::focus(assistant::CITY),
+            Next::Search(task) => task,
+        }
+    }
+
+    fn on_answer(
+        &mut self,
+        asked: Option<String>,
+        answer: winux_assistant::weather::Answer,
+    ) -> Task<Message> {
+        // It may have been closed in the meantime.
+        let Some(question) = self.question() else { return Task::none() };
+        // Not the place: where the user lives is private.
+        tracing::debug!("weather answer={:?}", answer.as_ref().map(|forecast| forecast.days.len()));
+        let found = answer.is_ok();
+        question.answer(asked.clone(), answer);
+        match asked {
+            Some(city) if found => {
+                self.save_city(city);
+                // The field with the keyboard is gone.
+                operation::focus(start::SEARCH)
+            }
+            Some(_) => operation::focus(assistant::CITY),
+            None => Task::none(),
+        }
+    }
+
+    fn save_city(&mut self, city: String) {
+        if let Some(path) = &self.config_path
+            && let Err(err) = winux_config::save_city(path, &city)
+        {
+            tracing::error!("could not save {}: {err}", path.display());
+        }
+        // Without the file it holds until the interface ends.
+        self.config.weather.city = Some(city);
     }
 
     fn scroll_start(&mut self, offset: f32) -> Task<Message> {
@@ -802,16 +901,33 @@ pub fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
 }
 
+/// A right click that no button wanted. Where the pointer is does not become a message: there would be one
+/// for each movement.
+fn right_click(event: iced::Event, status: iced::event::Status, id: Id) -> Option<Message> {
+    static LEFT: AtomicU32 = AtomicU32::new(0);
+    match event {
+        iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            LEFT.store(position.x.to_bits(), Ordering::Relaxed);
+            None
+        }
+        iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+            if status == iced::event::Status::Ignored =>
+        {
+            Some(Message::BarMenu(id, f32::from_bits(LEFT.load(Ordering::Relaxed))))
+        }
+        _ => None,
+    }
+}
+
 /// Keys and clicks that concern the Start menu or the network panel, whether or not a part of it
 /// used them.
 fn menu_input(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
-    use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
+    // Not Enter: this way is slower than that of the letters, so it could arrive after letters that were typed
+    // later. The text fields send it.
+    use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Escape};
     match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key:
-                keyboard::Key::Named(
-                    key @ (ArrowDown | ArrowLeft | ArrowRight | ArrowUp | Enter | Escape),
-                ),
+            key: keyboard::Key::Named(key @ (ArrowDown | ArrowLeft | ArrowRight | ArrowUp | Escape)),
             ..
         }) => Some(Message::Key(id, key)),
         iced::Event::Mouse(mouse::Event::ButtonReleased(_)) => Some(Message::Clicked(id)),

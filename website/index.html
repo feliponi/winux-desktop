@@ -131,7 +131,7 @@
         <label for="task-mail"><b>Go through your mail</b><span>It sums up what came in and prepares answers. The part that reads mail has no way to send anything.</span><em>Planned</em></label>
         <label for="task-paper"><b>Change settings for you</b><span>Wallpaper, sound, taskbar: said in your words. It asks before it changes anything.</span><em>Planned</em></label>
         <label for="task-help"><b>Find out what went wrong</b><span>A program crashes or a message makes no sense. It reads the reports and explains them plainly.</span><em>Planned</em></label>
-        <label for="task-weather"><b>Answer in the Start menu</b><span>The first task that is real: forecasts, in English and Portuguese.</span><em class=real>Works, soon in the public source</em></label>
+        <label for="task-weather"><b>Answer in the Start menu</b><span>The first task that is real: forecasts, in English and Portuguese.</span><em class=real>Works in the current build</em></label>
       </div>
       <div class="demo-foot">
         <p><strong>This is a drawing, not a recording.</strong> It shows how Winux AI is meant to work. Today only the last task is real.</p>
@@ -153,7 +153,7 @@
       <li><span>Planned</span><b>Working beside you</b> Several steps across your programs, with every step visible, and the mouse yours at any moment.</li>
       <li><span>Planned</span><b>Useful while you are away</b> Summaries and suggestions prepared after five minutes without input, waiting when you return.</li>
     </ol>
-    <p class="aside path-note">Why not a model right away? We measured three small ones on the project’s laptop. The best solved 39 of 40 test tasks, but took about 15 seconds for each and 3 GB of memory, and failed on half of six requests from everyday use. That is not good enough yet. The measurements and the full plan will be published together with the code.</p>
+    <p class="aside path-note">Why not a model right away? We measured three small ones on the project’s laptop. The best solved 39 of 40 test tasks, but took about 15 seconds for each and 3 GB of memory, and failed on half of six requests from everyday use. That is not good enough yet. The <a href="https://github.com/feliponi/winux-desktop/blob/main/docs/winux-ai-results.md">results</a> and the <a href="https://github.com/feliponi/winux-desktop/blob/main/docs/winux-ai.md">full plan</a> are public.</p>
   </div>
 </section>
 
@@ -191,7 +191,7 @@
           <li>Sends nothing while you type, and never guesses where you are</li>
           <li>Runs in a program of its own, which ends after the answer</li>
         </ul>
-        <p class="aside"><strong>In development.</strong> There is no language model in it yet: fixed rules recognize the request. It works on our computer and is being reviewed before it joins the public source.</p>
+        <p class="aside"><strong>In development.</strong> There is no language model in it yet: fixed rules recognize the request.</p>
       </div>
       <img class="shot" loading="lazy" src="assets/images/weather-800.webp" srcset="assets/images/weather-800.webp 800w, assets/images/weather-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="The Start menu with “previsao do tempo em lisboa” typed into the search field. Below it is a card in Portuguese with the forecast for Lisbon: seven days with symbols, temperatures and the chance of rain.">
     </article>
@@ -317,6 +317,7 @@
           <li><b>Login screen entry</b> One more choice beside your current desktop</li>
           <li><b>Lock screen and screen sharing</b></li>
           <li><b>Snap layouts, workspaces and themes</b></li>
+          <li><b>Desktop widgets</b> A few transparent ones on the wallpaper: weather, processor, memory</li>
           <li><b>Packages</b> For .deb and .rpm systems</li>
           <li><b><a href="#winux-ai">Winux AI</a>: the assistant</b> Actions with permission, then a local language model, then work across programs</li>
         </ul>

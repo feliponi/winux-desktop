@@ -96,3 +96,10 @@ fn languages_from_the_environment_value() {
     assert_eq!(languages("de"), ["de"]);
     assert!(languages("C.UTF-8").is_empty() && languages("").is_empty());
 }
+
+#[test]
+fn recognizes_snaps() {
+    assert!(parse_app(&entry("X-SnapInstanceName=test")).unwrap().snap);
+    assert!(parse_app(&entry("").replace("Exec=test", "Exec=/snap/bin/test %u")).unwrap().snap);
+    assert!(!parse_app(&entry("")).unwrap().snap);
+}

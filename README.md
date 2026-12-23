@@ -31,7 +31,7 @@ Winux currently runs as a nested Wayland session, allowing development and testi
 Currently tested on Ubuntu 26.04 with Rust installed through [rustup](https://rustup.rs).
 
 ```bash
-sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
+sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev \
   libegl-dev libgles-dev libpulse-dev mold xwayland foot
 ```
 
@@ -81,8 +81,8 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
 - [ ] Lock screen and screen sharing
-- [ ] Native terminal application
-- [ ] Native file manager, with fast copying that never blocks
+- [ ] A few desktop widgets: weather, processor and memory
+- [ ] [Winux AI](docs/winux-ai.md): interact with the desktop in natural language through native, local-first AI agents (planned)
 
 ## Contributing
 

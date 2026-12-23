@@ -8,7 +8,7 @@ use smithay::{
     desktop::PopupUngrabStrategy,
     input::{
         keyboard::{FilterResult, Keycode, Keysym},
-        pointer::{AxisFrame, ButtonEvent, CursorIcon, GrabStartData, MotionEvent},
+        pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
     reexports::wayland_server::Resource,
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -192,9 +192,7 @@ impl Winux {
         let Some(pointer) = self.seat.get_pointer() else { return };
         self.stack.set_active_screen(self.display_at(location).id);
         let under = self.surface_under(location);
-        if under.is_none() && !pointer.is_grabbed() {
-            self.set_cursor_icon(CursorIcon::Default);
-        }
+        self.update_hovered(location);
         if self.cursor_picture().is_some() {
             self.queue_redraw();
         }
@@ -229,10 +227,17 @@ impl Winux {
                     }
                     _ => {}
                 }
+            } else if button == BTN_LEFT
+                && let Some((id, part)) = self.part_under(location)
+            {
+                self.frame_pressed(id, part, location);
             }
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+        if button == BTN_LEFT && state == ButtonState::Released {
+            self.frame_released();
+        }
     }
 
     /// Closes the open menu if the position belongs to another application. The press then goes on to

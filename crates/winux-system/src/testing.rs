@@ -52,7 +52,8 @@ impl Bus {
 
     /// Starts one of the fake services of python3-dbusmock.
     pub fn mock(&self, arguments: &[&str]) -> Running {
-        let child = Command::new("python3")
+        // Not the one of a virtual environment that may be active: it lacks the module.
+        let child = Command::new("/usr/bin/python3")
             .args(["-m", "dbusmock", "--system"])
             .args(arguments)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &self.address)

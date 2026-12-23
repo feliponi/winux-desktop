@@ -1,6 +1,7 @@
 //! The desktop interface: wallpaper, taskbar, Start menu and window switcher.
 
 mod app;
+mod assistant;
 mod bluetooth;
 mod icons;
 mod layout;
@@ -56,6 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     daemon(new, || "winux-shell".to_string(), Shell::update, Shell::view)
         .subscription(Shell::subscription)
+        .theme(|shell: &Shell, _| shell.theme.clone())
         .style(|_, _| iced::theme::Style {
             background_color: iced::Color::TRANSPARENT,
             text_color: winux_ui::style::TEXT,

@@ -21,8 +21,23 @@ pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub appearance: Appearance,
     pub wallpaper: Wallpaper,
     pub taskbar: Taskbar,
+    pub weather: Weather,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    /// Lets what is behind the taskbar, menus and title bars shine through.
+    pub transparency: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self { transparency: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -63,6 +78,13 @@ pub enum Alignment {
     #[default]
     Center,
     Left,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Weather {
+    /// For forecasts when no other city is named, such as `Lisboa` or `Lisbon, Portugal`.
+    pub city: Option<String>,
 }
 
 /// Red, green and blue; written as `#rrggbb`.
@@ -157,6 +179,18 @@ pub fn save_wallpaper(path: &Path, wallpaper: &Wallpaper) -> Result<()> {
             }
         }
         set(table, "color", format!("#{red:02x}{green:02x}{blue:02x}"));
+    })
+}
+
+pub fn save_transparency(path: &Path, on: bool) -> Result<()> {
+    edit(path, "appearance", |appearance, _| set(appearance, "transparency", on))
+}
+
+/// An empty name removes it.
+pub fn save_city(path: &Path, city: &str) -> Result<()> {
+    edit(path, "weather", |weather, _| match city.trim() {
+        "" => drop(weather.remove("city")),
+        city => set(weather, "city", city),
     })
 }
 

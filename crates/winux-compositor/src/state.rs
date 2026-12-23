@@ -23,6 +23,7 @@ use smithay::{
             generic::Generic,
             timer::{TimeoutAction, Timer},
         },
+        wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeMode,
         wayland_server::{
             self, DisplayHandle,
             backend::{ClientData, ClientId, DisconnectReason},
@@ -38,8 +39,9 @@ use smithay::{
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::{
+            kde::decoration::KdeDecorationState,
             wlr_layer::{Layer, WlrLayerShellState},
-            xdg::XdgShellState,
+            xdg::{XdgShellState, decoration::XdgDecorationState},
         },
         shm::ShmState,
         socket::ListeningSocketSource,
@@ -50,13 +52,14 @@ use smithay::{
     xwayland::X11Wm,
 };
 
-use winux_wm::{Screen, Switcher, WindowId, WindowStack};
+use winux_wm::{Part, Screen, Switcher, WindowId, WindowStack};
 
 use crate::{
     handlers::xdg_shell::Menu,
     screens::Display,
     session_bus::SessionBus,
     taskbar::TaskbarState,
+    title_bar::TitleBars,
     windows::{Managed, Unmapped},
 };
 
@@ -88,6 +91,7 @@ pub struct Winux {
     pub stack: WindowStack,
     pub windows: HashMap<WindowId, Managed>,
     pub next_window_id: u64,
+    pub title_bars: TitleBars,
     pub unmapped: Vec<Unmapped>,
     /// Keys whose press triggered a shortcut; their release is hidden from applications too.
     pub suppressed_keys: Vec<Keycode>,
@@ -102,6 +106,8 @@ pub struct Winux {
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    pub _xdg_decoration_state: XdgDecorationState,
+    pub kde_decoration_state: KdeDecorationState,
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
     pub xwayland_shell_state: XWaylandShellState,
@@ -168,6 +174,7 @@ impl Winux {
             stack: WindowStack::new(Screen::default()),
             windows: HashMap::new(),
             next_window_id: 0,
+            title_bars: TitleBars::default(),
             unmapped: Vec::new(),
             suppressed_keys: Vec::new(),
             cursor: CursorImageStatus::default_named(),
@@ -177,6 +184,8 @@ impl Winux {
             menu: None,
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
+            _xdg_decoration_state: XdgDecorationState::new::<Self>(&dh),
+            kde_decoration_state: KdeDecorationState::new::<Self>(&dh, KdeMode::Server),
             shm_state: ShmState::new::<Self>(&dh, vec![]),
             dmabuf_state: DmabufState::new(),
             xwayland_shell_state: XWaylandShellState::new::<Self>(&dh),
@@ -230,8 +239,12 @@ impl Winux {
             Some(ipc) => command.env(winux_ipc::SOCKET, ipc.path()),
             None => command.env_remove(winux_ipc::SOCKET),
         };
+        command.env_remove(winux_ipc::HOST_BUS);
         if let Some(bus) = &self.session_bus {
             command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+            if let Some(host) = std::env::var_os("DBUS_SESSION_BUS_ADDRESS") {
+                command.env(winux_ipc::HOST_BUS, host);
+            }
         }
     }
 
@@ -253,15 +266,48 @@ impl Winux {
         let layer = |levels: &[Layer]| {
             self.layer_surface_under(levels, pos).map(|(_, surface, location)| (surface, location))
         };
-        let window = || {
-            let (window, location) = self.space.element_under(pos)?;
-            let (surface, offset) =
-                window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)?;
-            Some((surface, (offset + location).to_f64()))
-        };
         let (front, back) = self.layers(self.display_at(pos));
-        layer(front).or_else(window).or_else(|| layer(back))
+        layer(front).or_else(|| match self.window_at(pos) {
+            Some((_, Target::Application(surface, location))) => Some((surface, location)),
+            // Nothing behind a title bar may get what happens there.
+            Some((_, Target::Frame(_))) => None,
+            None => layer(back),
+        })
     }
+
+    /// The part of a window's frame at a position, unless a panel covers it.
+    pub fn part_under(&self, pos: Point<f64, Logical>) -> Option<(WindowId, Part)> {
+        let (front, _) = self.layers(self.display_at(pos));
+        if self.layer_surface_under(front, pos).is_some() {
+            return None;
+        }
+        match self.window_at(pos)? {
+            (Some(id), Target::Frame(part)) => Some((id, part)),
+            _ => None,
+        }
+    }
+
+    /// The topmost window at a position. X11 menus have no identity.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<(Option<WindowId>, Target)> {
+        self.space.elements().rev().find_map(|window| {
+            let id = self.id_of(window);
+            let origin = self.space.element_location(window)? - window.geometry().loc;
+            if let Some((surface, offset)) =
+                window.surface_under(pos - origin.to_f64(), WindowSurfaceType::ALL)
+            {
+                return Some((id, Target::Application(surface, (offset + origin).to_f64())));
+            }
+            let point = pos.to_i32_floor();
+            let part = self.frame_of(id?)?.part_at((point.x, point.y))?;
+            Some((id, Target::Frame(part)))
+        })
+    }
+}
+
+/// What there is of a window at a position.
+pub enum Target {
+    Application(WlSurface, Point<f64, Logical>),
+    Frame(Part),
 }
 
 /// Opens the client socket and dispatches client requests from the event loop.

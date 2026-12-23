@@ -1,7 +1,8 @@
 # Where the work stands
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
-are merged into `main`. **Next: the checks on the MacBook**, see below. The plan that was followed is
+are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**,
+steps 1 and 2 of 6 done and merged, like the weather and the transparency. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -22,9 +23,10 @@ are merged into `main`. **Next: the checks on the MacBook**, see below. The plan
 
 ### Session tests
 
-All 68 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
-`case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
-the MacBook again.**
+All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
+passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
+once the computer is too slow for their timing. `case_snap_bus` was added since, and nine cases for
+title bars. With those, all 78 passed on the MacBook, 7 of them only when repeated one at a time.
 
 The shell learned of open windows late because the wallpaper was drawn on the thread that receives
 Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
@@ -35,17 +37,72 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 
 ## What comes next
 
-In this order. The first was agreed on 2026-12-23, the rest is the proposal:
+Agreed on 2026-12-23: step 2 (done) of the [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in
+Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the other steps:
 
-1. The checks on the MacBook Air with Ubuntu, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
+| Step | State |
+|---|---|
+| 1. Title bars for programs that leave them to us (`xdg-decoration`, KDE's protocol) | Done, tested |
+| 2. X11 programs, unless their hints (`_MOTIF_WM_HINTS`) or kind of window forbid it | Done, tested |
+| 3. Theme for GTK and libadwaita | Open |
+| 4. Rounded frame and shadow | Open |
+| 5. Firefox and Chrome | Open |
+| 6. Closing: measurements, review | Open |
+
+After them, in this order. This is a proposal:
+
+1. What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
 2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
    approval and `libgbm-dev`.
 3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 
-Later, each with a plan of its own: a terminal, and a light file explorer that stays quick while it copies.
+Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23. Its
+first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
+[its results](winux-ai-results.md). A first small part exists, without any model:
+the [weather forecast](#weather-forecast).
+
+A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
+
+## Weather forecast
+
+The [plan](superpowers/plans/2026-12-23-weather.md) (in Portuguese) was approved on 2026-12-23. Write "weather
+for the weekend" or "previsão do tempo em Lisboa" in Start and press Enter.
+
+- `winux-assistant` recognizes the request with fixed rules, in English and Portuguese. Every word has to make
+  sense in it; anything else stays a search for programs.
+- Nothing is sent while typing. Enter starts `winux-ai`, which asks Open-Meteo, prints the answer and ends, after
+  10 seconds at most. The interface itself has no code for the network. Escape ends the search.
+- The name of the city goes to Open-Meteo, and nothing else that we know of the user; as any server, it sees the
+  internet address. The location is never guessed. The city is in the settings (`weather.city`), and Start
+  asks for it the first time. The logs do not name it.
+- Answers are kept for an hour in `~/.cache/winux/weather.json`, readable only by the user.
+- `ureq` with `rustls` was added for this (MIT or Apache-2.0). Its cryptography needs `cmake` to build.
+  With `ring` instead, the program would be 4.9 MB and not 7.1 MB, but `rustls` advises against that.
+- Open-Meteo is free for non-commercial use only, and has to be named beside its data. A commercial Winux needs
+  another service or a contract; only `open_meteo.rs` knows about it.
+
+Known gaps: only degrees Celsius; two times in one request ("today and tomorrow") are not understood; of several
+places with the same name the largest is taken unless the country or region is added, as in "Lisbon, Portugal".
+
+## Menu of the taskbar
+
+A right click on a free place of the taskbar, on the clock or symbols beside it, or in the quick settings offers
+*Settings*. On a program's button it still shows the commands for that program. The clock is on one line.
+
+## Transparency
+
+*Settings → Appearance* switches it (`appearance.transparency`, on by default). It applies at once to the taskbar, Start,
+menus, banners and the title bars that we draw, and to that of the settings application. The compositor reads the
+settings file for this, too. Programs that draw their own title bar, such as Chrome, are not affected.
+
+There is no blur: over a window with text, that text can be seen faintly behind menus and title bars. That is
+why those are less transparent than the taskbar, which has only the wallpaper behind it. The colors are corrected for
+the GPU renderer; with software rendering the surfaces are slightly darker.
+
+Session tests run without transparency (`--config`, only in test builds), except `case_transparency`.
 
 ## Phase 3, part A
 
@@ -64,7 +121,7 @@ Phase 1b and needs a plan of its own.
 | 8. `winux-settings`: wallpaper, taskbar, sound, network, about | Done with fake services |
 | 9. Closing: crashing services, measurements, independent review | Done under WSL, see [the results](phase-3-results.md) |
 
-Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
+Building needs `libpulse-dev`. Tests need `python3-dbusmock` and GTK 3 for Python (`python3-gi`, `gir1.2-gtk-3.0`), and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling
 the cable changes its symbol, and that the log shows `system Brightness(...)` when GNOME changes the
 brightness (`RUST_LOG=winux_shell=debug`). GNOME keeps the brightness keys to itself, so the ones of
@@ -82,7 +139,9 @@ Programs in Winux get a D-Bus session bus of their own (`dbus-daemon`), because 
 receives the notifications on the bus of the user. A gain is that programs which run only once, such as
 Nautilus, no longer open their windows in the host. What only exists on the other bus is missing: on the
 MacBook, check that browsers still know their saved passwords (GNOME keyring), that file dialogs open
-without delay (portals), and that Nautilus opens inside Winux. Without `dbus-daemon` or `setpriv`, programs
+without delay (portals), and that Nautilus opens inside Winux. Snaps such as Firefox do not start
+without the bus of the user, so they get that one if they are opened from the taskbar or Start; in a
+terminal they fail. Without `dbus-daemon` or `setpriv`, programs
 use the bus of the host, and its desktop shows the notifications. Do not disturb and the list of
 notifications are forgotten when the interface ends. What notifications say is never logged.
 
@@ -125,8 +184,16 @@ The controls are real, even in a nested session. Tests must use a bus of their o
 - An unknown key in the settings file counts as a mistake, so that typing errors are noticed. Pinning
   never overwrites a file with a mistake.
 
+- **Title bars:** the compositor draws them, below the surfaces of each window. Programs that insist on their own
+  keep it. The space of a window in `winux-wm` includes the bar. Eight pixels outside such a window resize it,
+  because its program draws no border. Icons and titles are drawn on a thread of their own, so a slow font
+  or icon never holds up the session. They cost about 3 MiB with three windows (39.0 to
+  42.1 MiB on the MacBook, release build, scale 1.5), and no CPU time at rest. A button acts when it is released on it.
+
 ## Known gaps
 
+- `brightness::tests::a_refused_change_leaves_the_control` failed once and passed whenever repeated: the test
+  itself has a race when the fake service appears.
 - Fast-changing X11 programs slow the session down. No middle-click paste, drag icons or input methods.
 - XPM icons (IDLE, Eclipse) cannot be decoded; a letter is shown.
 - Programs that run only once by other means than D-Bus may open in the host desktop if they already run
@@ -149,7 +216,7 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 1. Clone inside the Linux file system (`~/`), not under `/mnt/c`, which is much slower to build on.
 2. Install Rust from [rustup](https://rustup.rs); `rust-toolchain.toml` selects the version. Then:
 
-       sudo apt install pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
+       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
            alacritty python3-tk
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.

@@ -6,7 +6,10 @@ use smithay::{
     backend::renderer::{
         Frame, Renderer,
         damage::OutputDamageTracker,
-        element::{AsRenderElements, surface::WaylandSurfaceRenderElement},
+        element::{
+            AsRenderElements, memory::MemoryRenderBufferRenderElement, render_elements,
+            solid::SolidColorRenderElement, surface::WaylandSurfaceRenderElement,
+        },
         gles::GlesRenderer,
     },
     desktop::{Space, Window, layer_map_for_output, utils::send_frames_surface_tree},
@@ -19,7 +22,7 @@ use smithay::{
     wayland::shell::wlr_layer::Layer,
 };
 
-use crate::{cursor, state::Winux};
+use crate::{cursor, state::Winux, title_bar};
 
 const BACKGROUND: [f32; 4] = [0.05, 0.12, 0.22, 1.0];
 /// Frame interval used when nothing was drawn, so the host does not pace us.
@@ -74,7 +77,14 @@ impl Winux {
 
         let (scene, cursor) = (self.scene(), self.cursor_picture());
         let (renderer, mut framebuffer) = self.backend.bind()?;
-        let elements = scene.elements(&self.space, cursor.as_ref(), renderer);
+        let bars = title_bar::Scene {
+            windows: &self.windows,
+            stack: &self.stack,
+            bars: &self.title_bars,
+            scale: self.scale,
+            origin: scene.area.loc,
+        };
+        let elements = scene.elements(&self.space, &bars, cursor.as_ref(), renderer);
         let damage = self
             .damage_tracker
             .render_output(renderer, &mut framebuffer, age, &elements, BACKGROUND)?
@@ -120,7 +130,12 @@ impl Winux {
     }
 }
 
-type SceneElement = WaylandSurfaceRenderElement<GlesRenderer>;
+render_elements! {
+    pub SceneElement<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Picture=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Color=SolidColorRenderElement,
+}
 
 /// What to draw, for all screens together.
 struct Scene {
@@ -144,16 +159,35 @@ impl Scene {
     fn elements(
         &self,
         space: &Space<Window>,
+        bars: &title_bar::Scene<'_>,
         cursor: Option<&(WlSurface, Point<i32, Logical>)>,
         renderer: &mut GlesRenderer,
     ) -> Vec<SceneElement> {
         let scale = self.scale;
-        let mut elements =
-            cursor.map(|cursor| cursor::elements(cursor, scale, renderer)).unwrap_or_default();
+        let mut elements: Vec<SceneElement> = cursor
+            .map(|cursor| cursor::elements(cursor, scale, renderer))
+            .unwrap_or_default()
+            .into_iter()
+            .map(Into::into)
+            .collect();
         for screen in &self.screens {
             elements.extend(screen.elements(screen.front, scale, renderer));
         }
-        elements.extend(space.render_elements_for_region(renderer, &self.area, scale, 1.0));
+        for window in space.elements().rev() {
+            let Some(location) = space.element_location(window) else { continue };
+            let origin = location - window.geometry().loc - self.area.loc;
+            let drawn: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = window.render_elements(
+                renderer,
+                origin.to_physical_precise_round(scale),
+                scale.into(),
+                1.0,
+            );
+            elements.extend(drawn.into_iter().map(SceneElement::from));
+            let id = bars.windows.iter().find(|(_, managed)| managed.window == *window);
+            if let Some((&id, _)) = id {
+                elements.extend(bars.elements(id, renderer));
+            }
+        }
         for screen in &self.screens {
             elements.extend(screen.elements(screen.back, scale, renderer));
         }
@@ -173,9 +207,9 @@ impl ScreenLayers {
         for layer in layers.iter().flat_map(|&level| map.layers_on(level).rev()) {
             if let Some(geometry) = map.layer_geometry(layer) {
                 let location = (self.location + geometry.loc).to_physical_precise_round(scale);
-                let drawn: Vec<SceneElement> =
+                let drawn: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                     layer.render_elements(renderer, location, scale.into(), 1.0);
-                elements.extend(drawn);
+                elements.extend(drawn.into_iter().map(SceneElement::from));
             }
         }
         elements
@@ -198,7 +232,14 @@ impl Winux {
         let renderer = self.backend.renderer();
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut texture)?;
-        let elements = scene.elements(&self.space, cursor.as_ref(), renderer);
+        let bars = title_bar::Scene {
+            windows: &self.windows,
+            stack: &self.stack,
+            bars: &self.title_bars,
+            scale: self.scale,
+            origin: scene.area.loc,
+        };
+        let elements = scene.elements(&self.space, &bars, cursor.as_ref(), renderer);
         tracker.render_output(renderer, &mut framebuffer, 0, &elements, BACKGROUND)?;
         let region = Rectangle::from_size(buffer_size);
         let mapping = renderer.copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;

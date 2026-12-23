@@ -51,6 +51,21 @@ small menus of the taskbar.
 First the open points of [Phase 2](phase-2-results.md#still-to-do-on-the-macbook). They matter most: a
 defect there may explain others here. Then `scripts/run.sh` in the GNOME session. The controls are real.
 
+**State on 2026-12-23**, in Winux nested in GNOME. *Log* means that the log of the session shows it, *seen* that
+the user reported it.
+
+| Item | Result |
+|---|---|
+| 1 | Passed, some cases only when run one at a time |
+| 2 | Percentage right (seen). Pulling the cable: **not checked** |
+| 3 | **Not checked** |
+| 4 | Volume and another output work (log), also a Bluetooth headset. Mute works (seen) |
+| 5 | **Not checked** |
+| 6 | Connected headset works (log). Turning Bluetooth off and on works (seen) |
+| 7 | Firefox, GIMP, LibreOffice, VS Code and Nautilus open inside Winux (log), and a notification arrives (seen). Chrome opened in GNOME, where it was already running, a known gap. Saved passwords and the speed of file dialogs: **not checked** |
+| 8 | **Not checked** |
+| 9 | On an external monitor at scale 1.5, without Xwayland: compositor 34.3 MiB, interface 44.6 MiB, together 79 MiB; idle CPU 0.25% and 0.05%. At 2560x1600: **not measured** |
+
 1. All of `scripts/smoke.sh` (68 cases). It uses fake services only.
 2. Battery: the same percentage as in GNOME; pulling the cable changes the symbol.
 3. Brightness: the slider in quick settings changes the screen, and GNOME's keys move the slider.

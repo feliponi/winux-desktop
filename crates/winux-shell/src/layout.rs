@@ -5,7 +5,7 @@ use winux_config::Alignment;
 
 pub const BAR: f32 = 48.0;
 /// Space for the clock, at the right end.
-pub const CLOCK: f32 = 110.0;
+pub const CLOCK: f32 = 150.0;
 const SLOT: f32 = 44.0;
 const EDGE: f32 = 8.0;
 

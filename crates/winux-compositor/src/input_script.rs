@@ -95,6 +95,7 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
                 "microphone-mute" => 190,
                 "brightness-up" => 225,
                 "shift" => 42,
+                "ctrl" => 29,
                 "c" => 46,
                 "v" => 47,
                 "q" => 16,
@@ -109,6 +110,19 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
                 "f" => 33,
                 "o" => 24,
                 "t" => 20,
+                "w" => 17,
+                "r" => 19,
+                "y" => 21,
+                "i" => 23,
+                "p" => 25,
+                "d" => 32,
+                "g" => 34,
+                "h" => 35,
+                "k" => 37,
+                "z" => 44,
+                "x" => 45,
+                "b" => 48,
+                "space" => 57,
                 "esc" => 1,
                 "enter" => 28,
                 "up" => 103,
@@ -222,7 +236,7 @@ impl Winux {
                 continue;
             };
             tracing::info!(
-                "layout app_id={} x={} y={} w={} h={} maximized={} focused={} keyboard={}",
+                "layout app_id={} x={} y={} w={} h={} maximized={} focused={} keyboard={} bar={}",
                 managed.app_id,
                 rect.x,
                 rect.y,
@@ -231,6 +245,7 @@ impl Winux {
                 self.stack.is_maximized(id),
                 self.stack.focused() == Some(id),
                 keyboard.is_some() && keyboard == Some(KeyboardFocus::window(&managed.window)),
+                self.stack.shows_title_bar(id),
             );
         }
     }

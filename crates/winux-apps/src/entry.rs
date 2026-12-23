@@ -23,6 +23,8 @@ pub struct App {
     pub command: Vec<String>,
     pub working_dir: Option<PathBuf>,
     pub terminal: bool,
+    /// Whether it is a snap package.
+    pub snap: bool,
     /// The name its windows have, if different from `id`.
     pub wm_class: Option<String>,
     /// Whether it belongs in menus. Hidden applications still identify windows.
@@ -117,6 +119,7 @@ fn parse(id: &str, path: &Path, text: &str, languages: &[String]) -> Option<App>
             .unwrap_or_default(),
         working_dir: entry.get("Path").filter(|path| !path.is_empty()).map(PathBuf::from),
         terminal: entry.is("Terminal"),
+        snap: entry.get("X-SnapInstanceName").is_some() || command[0].starts_with("/snap/bin/"),
         wm_class: entry.get("StartupWMClass").filter(|class| !class.is_empty()).map(unescape),
         visible: shown_here && installed && !entry.is("NoDisplay"),
         name,

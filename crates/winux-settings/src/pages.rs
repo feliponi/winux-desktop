@@ -6,7 +6,7 @@ use iced::{
 };
 use winux_config::{Alignment as BarAlignment, Color};
 use winux_system::sound::Kind;
-use winux_ui::{ROW, action, entry, hint, style};
+use winux_ui::{ROW, action, entry, hint, style, switch};
 
 use crate::{Message, Page, Settings};
 
@@ -33,6 +33,15 @@ impl Settings {
                 Some(view) => card(view.view(&self.form).map(Message::Network)),
                 None => hint("NetworkManager is not running."),
             },
+            Page::Appearance => {
+                let on = self.config.appearance.transparency;
+                let about = "The taskbar, Start, menus and title bars let what is behind them shine through. \
+                    Programs that draw their own title bar decide for themselves.";
+                let switch = container(switch("Transparency", on, Message::Transparency));
+                let about = text(about).size(12).color(style::FAINT);
+                column![card(switch.padding(Padding::ZERO.vertical(8.0))), about].spacing(10).into()
+            }
+            Page::Weather => self.view_weather(),
             Page::About => {
                 let facts = self.facts.iter().map(|(name, value)| {
                     let name = text(*name).color(style::FAINT).width(130);
@@ -106,6 +115,25 @@ impl Settings {
             card(pinned)
         ];
         scrollable(content.spacing(10).padding(Padding::ZERO.right(14.0))).into()
+    }
+
+    fn view_weather(&self) -> Element<'_, Message> {
+        let saved = self.config.weather.city.as_deref().unwrap_or_default();
+        let typed = self.city.as_deref().unwrap_or(saved);
+        let field = text_input("City, or city and country: Lisbon, Portugal", typed)
+            .on_input(Message::City)
+            .on_submit(Message::SubmitCity)
+            .padding(8)
+            .style(style::field);
+        let changed = typed.trim() != saved;
+        let line = row![field, action("Save", changed.then_some(Message::SubmitCity))].spacing(8);
+        let about = "To ask for a forecast, open Start, write “weather for the weekend” or “previsão do \
+            tempo” and press Enter. Only then is the name of the city sent to Open-Meteo.com, which also sees \
+            your internet address, as every website does.";
+        column![text("Your city").size(15), line, text(about).size(12).color(style::FAINT)]
+            .spacing(10)
+            .padding(Padding::ZERO.right(14.0))
+            .into()
     }
 
     fn view_sound(&self) -> Element<'_, Message> {

@@ -3,10 +3,14 @@
 # Usage: scripts/smoke.sh [case ...]   Logs are kept in target/smoke/.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
+BIN=${WINUX_BIN:-$LOGS/winux-compositor}
 mkdir -p "$LOGS"
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings || exit 1
+# The Python of the system has the modules for the fake services; an active virtual environment does not.
+export PATH=/usr/bin:$PATH
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings -p winux-ai || exit 1
+# A copy, because any other `cargo build` replaces the original with one that lacks --input-script.
+[ -n "${WINUX_BIN:-}" ] || cp --remove-destination target/debug/winux-compositor "$BIN" || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
@@ -14,12 +18,16 @@ export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
 # Runs last 4 s, or 3 s longer than the input script, unless --exit-after says otherwise.
 # Rendering errors fail every case.
+OPAQUE='appearance.transparency = false'
 run() {
     local log=$1 seconds=4; shift
     if [[ " $* " == *" --input-script "* ]]; then
         seconds=$(($(tail -n1 "${log%.log}.input" | cut -d' ' -f1) / 1000 + 4))
     fi
-    timeout -k 2 25 "$BIN" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
+    # Colors are checked without transparency, except where it is what is tested.
+    local config=${log%.log}.config/winux/config.toml
+    [ -e "$config" ] || { mkdir -p "$(dirname "$config")"; echo "$OPAQUE" >"$config"; }
+    timeout -k 2 25 "$BIN" --config "$config" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
     # The compositor ends with "frames=". After that, programs that lost it may complain.
     [ -n "${ALLOW_ERRORS:-}" ] || ! sed '/winux_compositor: frames=/q' "$log" | grep -E 'ERROR|could not draw' | tail -n1 | grep .
 }
@@ -51,7 +59,9 @@ expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maxim
 shell_with() {
     local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
-    local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
+    local dir=${1%.log}.config text=$2; mkdir -p "$dir/winux"
+    [[ "$text" == *transparency* ]] || text="$OPAQUE"$'\n'"$text"
+    printf '%s\n' "$text" >"$dir/winux/config.toml"
     echo "$system RUST_LOG=warn,sctk_adwaita=off,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
 }
 
@@ -82,6 +92,24 @@ case_taskbar_launch() {
 4600 screenshot target/smoke/case_taskbar_launch.ppm")" || return 1
     has "$1" "window mapped app_id=Alacritty" && has "$1" "work_area=0,0,1280,752" || return 1
     layout "$1" 1 && expect "the new window in front" '[ $focused = false ]'
+}
+
+# Snaps need the bus of the host to start. Other programs must not get it.
+# foot is not pinned, so three programs are in the row, which begins further left.
+case_snap_bus() {
+    local dir=${1%.log}.data name key; mkdir -p "$dir/applications"; rm -f "$dir"/*.bus
+    for name in plain snapped; do
+        [ $name = snapped ] && key=X-SnapInstanceName=snapped || key=
+        printf '[Desktop Entry]\nType=Application\nName=%s\nExec=sh -c "echo \\\\$DBUS_SESSION_BUS_ADDRESS >%s"\n%s\n' \
+            $name "$dir/$name.bus" "$key" >"$dir/applications/$name.desktop"
+    done
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/host run "$1" --command "XDG_DATA_HOME=$dir $(shell_with "$1" 'taskbar.pinned = ["plain", "snapped"]') & exec foot" \
+        --input-script "$(script "$1" \
+"$(click 2000 '618 776')
+$(click 2600 '662 776')
+3300 state")" || return 1
+    [ "$(cat "$dir/snapped.bus")" = unix:path=/host ] || { echo "the snap got: $(cat "$dir/snapped.bus")"; return 1; }
+    grep -q . "$dir/plain.bus" && ! grep -q /host "$dir/plain.bus" || { echo "the other program got: $(cat "$dir/plain.bus")"; return 1; }
 }
 
 case_taskbar_click() {
@@ -269,13 +297,13 @@ case_outputs() {
 $(click 7400 '1262 776')
 8000 screenshot target/smoke/case_outputs_start.ppm")" || return 1
     local dir=target/smoke place; place() { layout "$1" "$2" && echo "$x,$y,$w,$h"; }
-    [ "$(place "$1" 1) $(place "$1" 2 | cut -d, -f1,2)" = "0,0,696,494 932,32" ] || { echo "opened at $(place "$1" 1) $(place "$1" 2)"; return 1; }
+    [ "$(place "$1" 1) $(place "$1" 2 | cut -d, -f1,2)" = "0,0,696,526 932,32" ] || { echo "opened at $(place "$1" 1) $(place "$1" 2)"; return 1; }
     [ "$(place "$1" 4)" = 900,0,900,752 ] || { echo "maximized to $(place "$1" 4)"; return 1; }
-    [ "$(pixel $dir/case_outputs.ppm 1100 30) $(pixel $dir/case_outputs_switcher.ppm 1350 335)" = "eef2f8 eef2f8" ] &&
-        [ "$(pixel $dir/case_outputs.ppm 800 30)" != eef2f8 ] || { echo "menus on the wrong screen"; return 1; }
+    [ "$(pixel $dir/case_outputs.ppm 1100 38) $(pixel $dir/case_outputs_switcher.ppm 1350 335)" = "eef2f8 eef2f8" ] &&
+        [ "$(pixel $dir/case_outputs.ppm 800 38)" != eef2f8 ] || { echo "menus on the wrong screen"; return 1; }
     [ "$(place "$1" 6) $(place "$1" 8 | cut -d, -f1,2)" = "0,0,1800,752 32,32" ] || { echo "moved to $(place "$1" 6), then $(place "$1" 8)"; return 1; }
     [ "$(pixel $dir/case_outputs_again.ppm 910 770) $(pixel $dir/case_outputs_again.ppm 10 770)" = "eef2f8 eef2f8" ] || { echo "a taskbar is missing"; return 1; }
-    [ "$(pixel $dir/case_outputs_start.ppm 1100 30)" = eef2f8 ] || { echo "Start did not open on the new screen"; return 1; }
+    [ "$(pixel $dir/case_outputs_start.ppm 1100 38)" = eef2f8 ] || { echo "Start did not open on the new screen"; return 1; }
 }
 
 # A window can be dragged to the other screen, and in fullscreen covers only that one.
@@ -359,22 +387,22 @@ case_sound() {
 "3000 key volume-down
 3050 key volume-down
 3100 key volume-down
-3200 move 1097 776
+3200 move 1057 776
 3250 scroll 2
 3300 scroll -1
 3500 key microphone-mute
 3700 screenshot target/smoke/case_sound.ppm
 3800 key mute
 4100 screenshot target/smoke/case_sound_muted.ppm
-$(click 4200 '1097 776')
+$(click 4200 '1057 776')
 4900 screenshot target/smoke/case_sound_menu.ppm
-$(click 5000 '1000 601')
-$(click 5300 '1085 528')
+$(click 5000 '960 601')
+$(click 5300 '1045 528')
 5800 screenshot target/smoke/case_sound_menu2.ppm")" || return 1
     [ "$(sound <(sed '/ToggleMute/q;/percent: 83.*percent: 100, muted: true/q' "$1"))" = "speakers 83 0 1 headset 100 0 0 microphone 100 1 1 webcam 100 0 0" ] ||
         { echo "after keys and wheel: $(sound "$1")"; return 1; }
     [[ "$(sound "$1")" =~ ^"speakers 83 1 0 headset "(49|50|51)" 0 1 microphone 100 1 1 webcam 100 0 0"$ ]] || { echo "after the menu: $(sound "$1")"; return 1; }
-    [ "$(pixel target/smoke/case_sound_menu.ppm 1230 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
+    [ "$(pixel target/smoke/case_sound_menu.ppm 1190 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
 }
 
 # type <time> <letters>: a line for each key, 40 ms apart.
@@ -383,7 +411,7 @@ type() { local at=$1 i; for ((i = 0; i < ${#2}; i++)); do echo "$((at + i * 40))
 # Connecting to a network from the panel, first with a wrong password.
 case_network() {
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3700 screenshot target/smoke/case_network.ppm
 $(click 3800 '1000 409')
 $(type 4100 flat)
@@ -407,17 +435,17 @@ $(click 7600 '1230 321')
 # Connecting, disconnecting and turning Bluetooth off from its menu.
 case_bluetooth() {
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1021 776')
+"$(click 3000 '981 776')
 3700 screenshot target/smoke/case_bluetooth.ppm
-$(click 3800 '1000 618')
-$(click 4600 '1000 664')
-$(click 4900 '1000 710')
+$(click 3800 '960 618')
+$(click 4600 '960 664')
+$(click 4900 '960 710')
 5900 screenshot target/smoke/case_bluetooth_used.ppm
-$(click 6000 '1129 578')
+$(click 6000 '1089 578')
 6600 screenshot target/smoke/case_bluetooth_off.ppm
 6700 key esc
 7200 screenshot target/smoke/case_bluetooth_closed.ppm")" || return 1
-    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1129 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1129 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
+    [ "$(pixel target/smoke/case_bluetooth_off.ppm 1089 600)" = eef2f8 ] && [ "$(pixel target/smoke/case_bluetooth_closed.ppm 1089 600)" != eef2f8 ] || { echo "Escape does not close it"; return 1; }
     has "$1" 'name: "Headphones", link: Connecting' && has "$1" 'name: "Speaker", link: None, failed: true' || return 1
     local states
     states=$(grep -o 'system Bluetooth(Some.*' "$1" | tail -n2 | grep -oE '(enabled|link|failed): [A-Za-z]+' | cut -d' ' -f2 | paste -sd' ')
@@ -432,15 +460,15 @@ case_quick() {
 3800 key esc
 4200 screenshot target/smoke/case_quick_closed.ppm
 4300 state
-$(click 4400 '983 776')
+$(click 4400 '943 776')
 $(click 5000 '1000 502')
 $(click 5200 '1160 502')
 $(click 5400 '1000 566')
 $(click 5600 '1155 668')
 6200 screenshot target/smoke/case_quick_mouse.ppm
-$(click 6300 '983 776')
+$(click 6300 '943 776')
 6900 screenshot target/smoke/case_quick_again.ppm
-$(click 7000 '983 776')
+$(click 7000 '943 776')
 $(click 7700 '1080 502')
 8400 screenshot target/smoke/case_quick_network.ppm")" || return 1
     local change; for change in 'Network.*enabled: false' 'Bluetooth\(.*enabled: false' '"microphone".*muted: true' 'Brightness\(Some\(7[0-9]\)\)'; do
@@ -492,10 +520,10 @@ $PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$d
 $(click 2600 '270 285')
 3600 screenshot target/smoke/case_settings_picture.ppm
 $(click 3700 '452 131')
-4700 screenshot target/smoke/case_settings_color.ppm
-$(click 4800 '100 90')
-$(click 5200 '300 168')
-6000 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
+6200 screenshot target/smoke/case_settings_color.ppm
+$(click 6300 '100 90')
+$(click 6700 '300 168')
+7500 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
     local colors; colors=$(for name in "" _picture _color; do pixel target/smoke/case_settings$name.ppm 1270 10; done | paste -sd' ')
     [[ "$colors" =~ ^2[0-9a-f]{5}\ c02020\ [ab][0-9a-f]{5}$ ]] || { echo "wallpaper: $colors"; return 1; }
     [ "$(pixel target/smoke/case_settings.ppm 24 776)" = eef2f8 ] && [ "$(pixel target/smoke/case_settings_taskbar.ppm 22 772)" != eef2f8 ] || { echo "the taskbar did not move"; return 1; }
@@ -530,7 +558,7 @@ $(click 9400 '870 48')
 case_notification_above_panel() {
     local call="gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify"
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3700 screenshot target/smoke/case_notification_above_panel_before.ppm
 3800 run $call Mail 0 foot Hello Text '[]' '{}' 20000
 4800 screenshot target/smoke/case_notification_above_panel.ppm")" || return 1
@@ -544,7 +572,7 @@ case_notification_above_panel() {
 case_services_crash() {
     local fake="python3 tests/fake_system.py ${1%.log}.system"
     run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
-"$(click 3000 '1059 776')
+"$(click 3000 '1019 776')
 3600 run $fake crash
 4600 screenshot target/smoke/case_services_crash.ppm
 4650 state
@@ -587,10 +615,11 @@ case_battery() {
     local name colors=; for name in "" _charging _low _none; do
         colors+=" $(python3 -I -c 'import sys
 data = open(sys.argv[1], "rb").read(); start = data.index(b"\n") + 1
-row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126, 1140)]
+row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1086, 1106)]
 seen = {color for y in range(764, 790) for color in row(y)}
 print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
     done
+    # The symbol moves by some pixels with the font of the clock.
     # Without a battery, the symbol of the network with its red cross moves there.
     [ "$colors" = " k kg kr r" ] || { echo "battery colors:$colors"; return 1; }
 }
@@ -877,11 +906,11 @@ case_x11_input() {
 800 move 150 120
 900 press left
 950 release left
-1200 move 20 12
+1200 move 20 44
 1300 press left
 1350 release left
 1900 screenshot target/smoke/case_x11_input.ppm
-2000 move 40 36
+2000 move 40 68
 2100 press left
 2150 release left
 2500 key alt+shift+m
@@ -1072,6 +1101,284 @@ case_x11_foreign_drag() {
 3000 state')" || return 1
     has "$1" "grabber: asked to be moved" &&
         [ "$(grep -o 'app_id=Grabber x=[0-9]* y=[0-9]*' "$1" | sort -u | wc -l)" = 1 ] || { echo "the X11 window moved"; return 1; }
+}
+
+# Title bars of our own: the window grows by 32 and the buttons work. foot lets us draw them.
+case_title_bar() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 state
+1000 move 400 16
+1050 press left
+1100 move 460 66
+1150 release left
+1300 state
+$(click 1900 '500 66')
+$(click 2050 '500 66')
+2500 state
+$(click 2600 '1210 16')
+3100 state
+$(click 3200 '1165 16')
+3500 state")" || return 1
+    grep -q 'layout app_id=foot.*bar=true' "$1" || { echo "no title bar"; return 1; }
+    layout "$1" 1 && local x0=$x y0=$y w0=$w h0=$h && layout "$1" 2 &&
+        expect "a move by 60,50" "[ $x,$y,$w,$h = $((x0 + 60)),$((y0 + 50)),$w0,$h0 ]" &&
+        layout "$1" 3 && expect "maximized by a double click" '[ $x,$y,$w,$h,$maximized = 0,0,1280,800,true ]' &&
+        layout "$1" 4 && expect "restored by the button" "[ $x,$y,$w,$h,$maximized = $((x0 + 60)),$((y0 + 50)),$w0,$h0,false ]"
+}
+
+# Minimizing and closing with the buttons. A button left before the release does nothing.
+case_title_bar_buttons() {
+    run "$1" --command "foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+"1600 key alt+shift+m
+2000 state
+2100 move 1257 16
+2150 press left
+2200 move 600 400
+2250 release left
+2400 state
+$(click 2500 '1165 16')
+2900 state
+3000 key alt+shift+n
+3200 state")" || return 1
+    [ "$(grep -c 'window closed' "$1")" = 0 ] || { echo "a button worked that was left again"; return 1; }
+    [ "$(focus_order "$1")" = "two two one" ] && has "$1" "layout empty" || { echo "focus went $(focus_order "$1")"; return 1; }
+}
+
+case_title_bar_close() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 key alt+shift+m
+$(click 1500 '1257 16')
+2000 state")" || return 1
+    has "$1" "window closed app_id=foot" && has "$1" "layout empty"
+}
+
+# The border outside the window can be dragged, and the application learns its new size.
+case_title_bar_resize() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 state
+1000 move 703 300
+1050 press left
+1100 move 803 300
+1150 release left
+1600 state")" || return 1
+    has "$1" "cursor=ew-resize" && layout "$1" 1 && local w0=$w && layout "$1" 2 &&
+        expect "about 100 wider" "[ \$w -gt $((w0 + 80)) ] && [ \$w -le $((w0 + 100)) ]"
+}
+
+# Colors: with and without focus, and the close button under the pointer.
+case_title_bar_colors() {
+    run "$1" --command "foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+"1500 key alt+shift+m
+2000 move 1235 16
+2300 screenshot target/smoke/case_title_bar_colors.ppm
+2400 key alt+shift+m
+2700 screenshot target/smoke/case_title_bar_colors2.ppm
+2800 state")" || return 1
+    local shot=target/smoke/case_title_bar_colors colors
+    colors="$(pixel $shot.ppm 900 16) $(pixel $shot.ppm 1240 6) $(pixel ${shot}2.ppm 20 5)"
+    [ "$colors" = "eef2f8 c42b1c f7f8fa" ] || { echo "colors: $colors"; return 1; }
+    grep -q 'title drawn' "$1" || { echo "no title"; return 1; }
+}
+
+# Whoever draws a title bar alone keeps it. GTK asks through the protocol of KDE.
+case_title_bar_choice() {
+    run "$1" --command "foot -o csd.preferred=client --app-id=own & sleep 0.5; exec python3 tests/clients/gtk3.py" \
+        --input-script "$(script "$1" "3000 state")" || return 1
+    grep -q 'app_id=own .*bar=false' "$1" || { echo "a second title bar"; return 1; }
+    grep -q 'app_id=gtk-plain .*bar=true' "$1" || { echo "no title bar for GTK"; return 1; }
+    grep -q 'app_id=gtk-header .*bar=false' "$1" || { echo "a second title bar for GTK"; return 1; }
+}
+
+# X11 programs get a title bar unless they or the kind of their window forbid it.
+case_title_bar_x11() {
+    run "$1" --command "exec python3 tests/clients/x11_frames.py" --input-script "$(script "$1" \
+"1200 state
+4000 state")" || return 1
+    local bars; bars=$(grep -o 'layout app_id=.*' "$1" | sed -E 's/.*app_id=([^ ]*) .* h=([0-9]+) .*bar=(.*)/\1:\2:\3/' | sort | uniq -c | awk '{print $1 $2}' | paste -sd' ')
+    [ "$bars" = "2Bare:200:false 2Dialog:232:true 1Later:200:false 1Later:232:true 2Plain:232:true 2Splash:200:false 2Titled:232:true 2Untitled:200:false" ] ||
+        { echo "title bars: $bars"; return 1; }
+}
+
+# The title bar of an X11 program works, and its picture shows the program below the bar.
+case_title_bar_x11_buttons() {
+    run "$1" --command "$TK" --input-script "$(script "$1" \
+"800 state
+1000 screenshot target/smoke/case_title_bar_x11_buttons.ppm
+$(click 1100 '231 16')
+1700 state
+$(click 1800 '1211 16')
+2400 state
+2500 move 100 16
+2550 press left
+2600 move 200 76
+2650 release left
+2900 state
+$(click 3000 '377 76')
+3600 state")" || return 1
+    local shot=target/smoke/case_title_bar_x11_buttons.ppm
+    [ "$(pixel $shot 150 5) $(pixel $shot 150 150)" = "eef2f8 208040" ] || { echo "colors $(pixel $shot 150 5) $(pixel $shot 150 150)"; return 1; }
+    layout "$1" 1 && local h0=$h && layout "$1" 2 && expect "maximized" '[ $maximized,$w,$h = true,1280,800 ]' &&
+        has "$1" "tk: size 1280x" && layout "$1" 3 && expect "the old size" "[ \$maximized,\$w,\$h = false,300,$h0 ]" &&
+        layout "$1" 4 && expect "a move by 100,60" "[ \$x,\$y,\$h = 100,60,$h0 ]" &&
+        has "$1" "window closed app_id=Tkclient" && has "$1" "layout empty"
+}
+
+# A fullscreen window has no title bar, and gets it back.
+case_title_bar_fullscreen() {
+    run "$1" --command "foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+'900 state
+1000 key f11
+1500 state
+1600 key f11
+2100 state')" || return 1
+    [ "$(grep -o 'layout.*' "$1" | grep -o 'bar=[a-z]*' | paste -sd' ')" = "bar=true bar=false bar=true" ] || { echo "wrong title bars"; return 1; }
+    layout "$1" 1 && local h0=$h && layout "$1" 2 && expect "the whole screen" '[ $h = 800 ]' &&
+        layout "$1" 3 && expect "the old size" "[ \$h = $h0 ]"
+}
+
+# weather_shell <log> <settings>: the interface with a weather service of our own and an empty cache.
+weather_shell() {
+    local dir=${1%.log}.config; rm -rf "$dir/cache"; mkdir -p "$dir/cache"
+    echo "python3 tests/fake_weather.py ${1%.log}.weather env XDG_CACHE_HOME=$PWD/target/smoke/$(basename "$dir")/cache $(shell_with "$1" "$2")"
+}
+# type_text <time> <text>: one key every 40 ms.
+type_text() {
+    local time=$1 text=$2 i key
+    for ((i = 0; i < ${#text}; i++)); do
+        key=${text:i:1}; [ "$key" != " " ] || key=space
+        echo "$((time + i * 40)) key $key"
+    done
+}
+
+# A forecast in the Start menu. The city is asked for once, and the second time no connection is needed.
+case_weather() {
+    run "$1" --command "$(weather_shell "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather this week')
+3500 screenshot target/smoke/case_weather_offer.ppm
+3600 key enter
+$(type_text 5000 nowhere)
+5400 key enter
+6000 screenshot target/smoke/case_weather_nowhere.ppm
+7000 key ctrl+a
+$(type_text 7100 lisboa)
+7500 key enter
+8300 screenshot target/smoke/case_weather.ppm
+9300 key esc
+9600 key alt+s
+$(type_text 10200 'tempo')
+10500 key enter
+11300 screenshot target/smoke/case_weather_again.ppm
+12300 key esc
+12600 state")" || return 1
+    local asked; asked=$(paste -sd' ' "${1%.log}.weather")
+    [ "$asked" = "/v1/search nowhere /v1/search lisboa /v1/forecast 38.72 /v1/search lisboa /v1/forecast 38.72" ] || { echo "asked: $asked"; return 1; }
+    grep -q 'city = "lisboa"' "${1%.log}.config/winux/config.toml" || { echo "the city was not saved"; return 1; }
+    [ "$(grep -o 'weather answer=.*' "$1" | paste -sd' ')" = "weather answer=Err(Place) weather answer=Ok(14) weather answer=Ok(14)" ] || { echo "$(grep -o 'weather answer=.*' "$1" | paste -sd' ')"; return 1; }
+    ! grep -qi lisboa "$1" || { echo "the city is in the log"; return 1; }
+}
+
+# Asking again needs no connection. Escape ends a search that takes long, and programs are still found.
+case_weather_cancel() {
+    run "$1" --command "$(weather_shell "$1" "$PINNED
+weather.city = \"slow\"") & exec foot" --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather in porto')
+3300 key enter
+4000 key esc
+4300 key alt+s
+$(type_text 4900 'weather in porto')
+5600 key enter
+6300 key esc
+6600 key alt+s
+$(type_text 7200 'weather')
+7600 screenshot target/smoke/case_weather_cancel.ppm
+$(click 7650 '640 130')
+8400 key esc
+8700 key alt+s
+$(type_text 9300 alac)
+9700 key enter
+11000 state")" || return 1
+    local asked; asked=$(paste -sd' ' "${1%.log}.weather")
+    [ "$asked" = "/v1/search porto /v1/forecast 38.72 /v1/search slow cancelled" ] || { echo "asked: $asked"; return 1; }
+    has "$1" "window mapped app_id=Alacritty"
+}
+
+case_weather_offline() {
+    run "$1" --command "WINUX_WEATHER_URL=http://127.0.0.1:1 XDG_CACHE_HOME=$LOGS/no-cache $(shell_with "$1" "$PINNED") & exec foot" \
+        --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather in porto')
+3400 key enter
+4200 screenshot target/smoke/case_weather_offline.ppm")" || return 1
+    has "$1" "weather answer=Err(Offline)"
+}
+
+# The city in the settings application, which the Start menu then uses without asking.
+case_weather_settings() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
+    run "$1" --command "$(weather_shell "$1" "$PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings" --input-script "$(script "$1" \
+"$(click 2500 '100 234')
+$(click 3000 '400 126')
+$(type_text 3400 braga)
+3800 key enter
+4500 screenshot target/smoke/case_weather_settings.ppm
+4600 key alt+s
+$(type_text 5200 weather)
+5700 key enter
+6700 screenshot target/smoke/case_weather_settings_start.ppm")" || return 1
+    grep -q 'city = "braga"' "$dir/winux/config.toml" || { echo "the file: $(cat "$dir/winux/config.toml")"; return 1; }
+    [ "$(paste -sd' ' "${1%.log}.weather")" = "/v1/search braga /v1/forecast 38.72" ] || { echo "asked: $(paste -sd' ' "${1%.log}.weather")"; return 1; }
+}
+
+# The switch in the settings application changes the taskbar, Start and title bars at once, and is saved.
+case_transparency() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent" shot=target/smoke/case_transparency
+    run "$1" --command "$(shell_with "$1" "$PINNED
+$OPAQUE") & foot & sleep 1; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings appearance" --input-script "$(script "$1" \
+"4000 screenshot $shot.ppm
+5000 state
+$(click 5000 '844 138')
+6500 screenshot ${shot}_on.ppm
+7500 key alt+s
+8300 screenshot ${shot}_start.ppm
+9300 key esc
+$(click 9600 '844 138')
+11000 screenshot ${shot}_off.ppm")" || return 1
+    local name; for name in "" _on _off; do echo "$(pixel $shot$name.ppm 10 770)"; done | paste -sd' ' >"${1%.log}.colors"
+    [[ "$(cat "${1%.log}.colors")" =~ ^eef2f8\ [^e]..... ]] && [[ "$(cat "${1%.log}.colors")" =~ \ eef2f8$ ]] || { echo "taskbar: $(cat "${1%.log}.colors")"; return 1; }
+    [ "$(pixel ${shot}_start.ppm 900 700)" != eef2f8 ] || { echo "Start is not transparent"; return 1; }
+    grep -q 'transparency = false' "$dir/winux/config.toml" || { echo "not saved"; return 1; }
+}
+
+# The right button on the taskbar, on the clock and in the quick settings leads to the settings. The toolkit tells
+# where the pointer is only when it moves on a surface, not when it enters, so it moves twice.
+case_settings_menu() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"2950 move 190 776
+3000 move 200 776
+3030 press right
+3080 release right
+3800 screenshot target/smoke/case_settings_menu.ppm
+$(click 3900 '200 726')
+6500 state
+6600 key alt+shift+n
+7000 key alt+a
+7650 move 1090 660
+7700 move 1100 660
+7730 press right
+7780 release right
+8500 screenshot target/smoke/case_settings_menu_quick.ppm
+8600 key esc
+8850 move 1225 776
+8900 move 1235 776
+8930 press right
+8980 release right
+9700 screenshot target/smoke/case_settings_menu_clock.ppm")" || return 1
+    has "$1" "window mapped app_id=org.winux.Settings" || return 1
+    local place; for place in ":200" "_quick:1100" "_clock:1192"; do
+        [ "$(pixel target/smoke/case_settings_menu${place%:*}.ppm ${place#*:} 706)" = eef2f8 ] || { echo "no menu $place"; return 1; }
+    done
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

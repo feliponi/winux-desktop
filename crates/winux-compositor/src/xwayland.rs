@@ -19,7 +19,7 @@ use smithay::{
     },
     xwayland::{
         X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
-        xwm::{Reorder, ResizeEdge, WmWindowProperty, XwmId},
+        xwm::{MwmDecorationsHint, Reorder, ResizeEdge, WmWindowProperty, WmWindowType, XwmId},
     },
 };
 use winux_wm::{Edges, Rect, WindowId};
@@ -161,11 +161,12 @@ impl XwmHandler for Winux {
                 if let Some(rect) = self.stack.geometry(id)
                     && !self.has_fixed_size(id)
                 {
-                    let rect = Rect { w: wanted.size.w, h: wanted.size.h, ..rect };
+                    let h = wanted.size.h.saturating_add(self.stack.title_bar_height(id));
+                    let rect = Rect { w: wanted.size.w, h, ..rect };
                     self.stack.set_geometry(id, rect);
                 }
                 // The protocol requires an answer even when nothing changed.
-                if let Some(rect) = self.stack.geometry(id) {
+                if let Some(rect) = self.stack.content(id) {
                     configure(&surface, rect);
                 }
                 self.sync_layout();
@@ -203,9 +204,18 @@ impl XwmHandler for Winux {
                 {
                     managed.app_id = crate::windows::cleaned(surface.class());
                     self.sync_taskbars();
+                    self.sync_title_bars();
                 }
             }
-            WmWindowProperty::Title => self.sync_taskbars(),
+            WmWindowProperty::Title => {
+                self.sync_taskbars();
+                self.sync_title_bars();
+            }
+            WmWindowProperty::MotifHints | WmWindowProperty::WindowType => {
+                if let Some(id) = self.id_for_x11(&surface) {
+                    self.update_title_bar(id);
+                }
+            }
             _ => {}
         }
     }
@@ -356,6 +366,16 @@ impl Winux {
             self.queue_redraw();
         }
     }
+}
+
+/// X11 applications expect a title bar from the desktop unless they say otherwise.
+pub fn wants_title_bar(surface: &X11Surface) -> bool {
+    use WmWindowType::*;
+    matches!(surface.window_type(), None | Some(Normal | Dialog | Utility))
+        && surface.motif_hints().decorations.is_none_or(|parts| {
+            // With `ALL`, the other parts are those to leave out.
+            parts.contains(MwmDecorationsHint::ALL) != parts.contains(MwmDecorationsHint::TITLE)
+        })
 }
 
 pub fn configure(surface: &X11Surface, rect: Rect) {

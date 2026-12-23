@@ -95,6 +95,28 @@ fn changes_keep_comments_and_other_values() {
 }
 
 #[test]
+fn transparency_can_be_switched() {
+    let path = file("transparency", Some("# mine\ntaskbar.pinned = []\n"));
+    assert!(Config::load(&path).unwrap().appearance.transparency);
+    for on in [false, true] {
+        save_transparency(&path, on).unwrap();
+        assert_eq!(Config::load(&path).unwrap().appearance.transparency, on);
+    }
+    assert!(fs::read_to_string(&path).unwrap().starts_with("# mine"));
+}
+
+#[test]
+fn a_city_can_be_saved_and_removed() {
+    let path = file("city", Some("# mine\n[weather]\ncity = \"Porto\" # home\n"));
+    save_city(&path, " São Paulo ").unwrap();
+    assert_eq!(Config::load(&path).unwrap().weather.city.as_deref(), Some("São Paulo"));
+    assert!(fs::read_to_string(&path).unwrap().ends_with("\"São Paulo\" # home\n"));
+    save_city(&path, " ").unwrap();
+    assert_eq!(Config::load(&path).unwrap(), Config::default());
+    assert!(fs::read_to_string(&path).unwrap().starts_with("# mine"));
+}
+
+#[test]
 fn changes_of_the_file_are_reported() {
     use std::{sync::mpsc, time::Duration};
     let path = file("watch", None);

@@ -12,6 +12,9 @@ pub struct Args {
     /// How many screens to simulate.
     pub outputs: usize,
     pub xwayland: bool,
+    /// Settings to use instead of the user's own.
+    #[cfg(feature = "test-input")]
+    pub config: Option<std::path::PathBuf>,
     #[cfg(feature = "test-input")]
     pub input_script: Option<std::path::PathBuf>,
 }
@@ -24,6 +27,8 @@ impl Default for Args {
             scale: 1.0,
             outputs: 1,
             xwayland: true,
+            #[cfg(feature = "test-input")]
+            config: None,
             #[cfg(feature = "test-input")]
             input_script: None,
         }
@@ -57,6 +62,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                     .filter(|count| (1..=4).contains(count))
                     .ok_or("--outputs needs a number from 1 to 4")?;
             }
+            #[cfg(feature = "test-input")]
+            "--config" => parsed.config = Some(value()?.into()),
             #[cfg(feature = "test-input")]
             "--input-script" => parsed.input_script = Some(value()?.into()),
             "--no-xwayland" => parsed.xwayland = false,

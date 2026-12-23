@@ -21,20 +21,23 @@ use iced_exwlshell::{
 use iced_runtime::{Action, task, window::Action as WindowAction};
 use winux_apps::App;
 use winux_config::{Alignment, Config};
-use winux_system::{System, Update};
+use winux_system::{
+    System, Update,
+    sound::{Kind, Request, Sound},
+};
 
 use crate::{
     layout::BAR,
     recent,
     start::{self, Start},
-    status::BatteryView,
+    status::{BatteryView, SoundView},
     switcher::Switcher,
-    taskbar::Popup,
+    taskbar::{ItemMenu, Menu, Popup},
     tasks::{self, Click, Item, Window},
     wayland::Control,
 };
 
-/// How far a key changes the brightness, in percent.
+/// How far a key changes the brightness or the volume, in percent.
 const STEP: i8 = 5;
 
 pub struct Shell {
@@ -51,6 +54,7 @@ pub struct Shell {
     pub time: DateTime<Local>,
     system: System,
     pub battery: Option<BatteryView>,
+    pub sound: Option<SoundView>,
     /// One per screen.
     pub bars: Vec<Bar>,
     /// The open menu of the taskbar.
@@ -81,6 +85,10 @@ pub enum Message {
     Icon(String, image::Handle),
     Tick,
     System(Update),
+    Sound(Request),
+    ScrollVolume(mouse::ScrollDelta),
+    /// The loudspeaker in this taskbar was clicked.
+    SoundMenu(Id),
     Screen(ShellEvent),
     Surface(Id, window::Event),
     Compositor(winux_ipc::Event),
@@ -126,6 +134,7 @@ impl Shell {
             time: Local::now(),
             system,
             battery: None,
+            sound: None,
             bars: Vec::new(),
             popup: None,
             start: None,
@@ -206,8 +215,17 @@ impl Shell {
                     Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
                     // Shown in the quick settings, which do not exist yet.
                     Update::Brightness(_) => {}
+                    Update::Sound(sound) => return self.on_sound(sound),
                 }
             }
+            Message::Sound(request) => self.system.sound(request),
+            Message::ScrollVolume(delta) => {
+                let by = self.sound.as_mut().map_or(0, |view| view.scroll(delta));
+                if by != 0 {
+                    self.system.sound(Request::ChangeVolume(Kind::Output, by));
+                }
+            }
+            Message::SoundMenu(bar) => return self.open_popup(bar, Menu::Sound),
             Message::Screen(event) => return self.on_screen(event),
             Message::Surface(id, event) => return self.on_surface(id, &event),
             Message::Compositor(event) => return self.on_compositor(event),
@@ -231,7 +249,7 @@ impl Shell {
                 }
             }
             Message::Item(bar, index) => return self.on_item(bar, index),
-            Message::ItemMenu(bar, index) => return self.open_popup(bar, index, true),
+            Message::ItemMenu(bar, index) => return self.open_item_menu(bar, index, true),
             Message::Launch(id) => {
                 if let Some(app) = self.app(&id) {
                     self.control.launch(app);
@@ -384,6 +402,16 @@ impl Shell {
                 self.system.change_brightness(if up { STEP } else { -STEP });
                 Task::none()
             }
+            winux_ipc::Event::Volume { up } => {
+                let by = if up { STEP } else { -STEP };
+                self.system.sound(Request::ChangeVolume(Kind::Output, by));
+                Task::none()
+            }
+            winux_ipc::Event::Mute { microphone } => {
+                let kind = if microphone { Kind::Input } else { Kind::Output };
+                self.system.sound(Request::ToggleMute(kind));
+                Task::none()
+            }
             winux_ipc::Event::SwitcherClosed => {
                 self.switcher.take().map_or_else(Task::none, |switcher| close(switcher.id))
             }
@@ -480,8 +508,9 @@ impl Shell {
         );
         // The buttons may have moved away from under the menu, or its windows may be gone.
         let outdated = self.popup.as_ref().is_some_and(|popup| {
-            self.items.get(popup.index).is_none_or(|item| {
-                item.id != popup.item.id || item.windows.len() != popup.item.windows.len()
+            let Menu::Item(menu) = &popup.menu else { return false };
+            self.items.get(menu.index).is_none_or(|item| {
+                item.id != menu.item.id || item.windows.len() != menu.item.windows.len()
             })
         });
         if outdated { self.close_popup() } else { Task::none() }
@@ -493,22 +522,44 @@ impl Shell {
             Click::Launch => return self.update(Message::Launch(item.id.clone())),
             Click::Activate(window) => self.control.activate(window),
             Click::Minimize(window) => self.control.minimize(window),
-            Click::List => return self.open_popup(bar, index, false),
+            Click::List => return self.open_item_menu(bar, index, false),
         }
         Task::batch([self.close_popup(), self.close_start()])
     }
 
+    fn on_sound(&mut self, sound: Option<Sound>) -> Task<Message> {
+        let height = |view: &Option<SoundView>| view.as_ref().map(SoundView::menu_height);
+        let old = height(&self.sound);
+        match (&mut self.sound, sound) {
+            (Some(view), Some(sound)) => view.sound = sound,
+            (view, sound) => *view = sound.map(SoundView::new),
+        }
+        // The menu cannot change its size while it is open.
+        let open = self.popup.as_ref().is_some_and(|popup| matches!(popup.menu, Menu::Sound));
+        if open && height(&self.sound) != old { self.close_popup() } else { Task::none() }
+    }
+
+    fn open_item_menu(&mut self, bar: Id, index: usize, commands: bool) -> Task<Message> {
+        let Some(item) = self.items.get(index).cloned() else { return self.close_popup() };
+        self.open_popup(bar, Menu::Item(ItemMenu { index, commands, item }))
+    }
+
     /// Opens a menu above a button, or closes it if it is the one that is open.
-    fn open_popup(&mut self, bar: Id, index: usize, commands: bool) -> Task<Message> {
-        let same =
-            |popup: &Popup| (popup.bar, popup.index, popup.commands) == (bar, index, commands);
-        let was_open = self.popup.as_ref().is_some_and(same);
+    fn open_popup(&mut self, bar: Id, menu: Menu) -> Task<Message> {
+        let was_open = self.popup.as_ref().is_some_and(|popup| {
+            let same = match (&popup.menu, &menu) {
+                (Menu::Item(old), Menu::Item(new)) => {
+                    (old.index, old.commands) == (new.index, new.commands)
+                }
+                (Menu::Sound, Menu::Sound) => true,
+                _ => false,
+            };
+            same && popup.bar == bar
+        });
         let close = Task::batch([self.close_popup(), self.close_start()]);
         let bar = self.bars.iter().find(|other| other.id == bar);
-        let (false, Some(bar), Some(item)) = (was_open, bar, self.items.get(index)) else {
-            return close;
-        };
-        let popup = Popup { id: Id::unique(), bar: bar.id, index, commands, item: item.clone() };
+        let (false, Some(bar)) = (was_open, bar) else { return close };
+        let popup = Popup { id: Id::unique(), bar: bar.id, menu };
         let settings = self.popup_settings(&popup, bar);
         let id = popup.id;
         self.popup = Some(popup);

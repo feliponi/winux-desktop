@@ -7,6 +7,8 @@ BIN=${WINUX_BIN:-$PWD/target/debug/winux-compositor}
 LOGS=$PWD/target/smoke
 mkdir -p "$LOGS"
 [ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell || exit 1
+# Download it before several cases need it at once.
+scripts/test-sound-server.sh || exit 1
 export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
@@ -47,7 +49,7 @@ expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maxim
 # shell_with <log> <settings> [fake]: prints the command that starts it. With `fake` there are fake
 # system services, otherwise none: tests must not change the settings of this computer.
 shell_with() {
-    local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent"
+    local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
     local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
     echo "$system RUST_LOG=warn,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
@@ -349,6 +351,32 @@ case_x11_bad_titles() {
     [ "$(pixel target/smoke/case_x11_bad_titles.ppm 10 770)" = eef2f8 ] || { echo "the interface is gone"; return 1; }
 }
 
+# The volume follows the keys, the wheel and the menu above the loudspeaker.
+case_sound() {
+    # Devices of the last report: name, percent, muted, chosen.
+    sound() { grep -o 'system Sound(Some.*' "$1" | tail -n1 | grep -oE '(name|percent|muted|chosen): [^,} ]*' | cut -d' ' -f2 | tr -d '"' | paste -sd' ' | sed 's/true/1/g; s/false/0/g'; }
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 key volume-down
+3050 key volume-down
+3100 key volume-down
+3200 move 1097 776
+3250 scroll 2
+3300 scroll -1
+3500 key microphone-mute
+3700 screenshot target/smoke/case_sound.ppm
+3800 key mute
+4100 screenshot target/smoke/case_sound_muted.ppm
+$(click 4200 '1097 776')
+4900 screenshot target/smoke/case_sound_menu.ppm
+$(click 5000 '1000 601')
+$(click 5300 '1085 528')
+5800 screenshot target/smoke/case_sound_menu2.ppm")" || return 1
+    [ "$(sound <(sed '/ToggleMute/q;/percent: 83.*percent: 100, muted: true/q' "$1"))" = "speakers 83 0 1 headset 100 0 0 microphone 100 1 1 webcam 100 0 0" ] ||
+        { echo "after keys and wheel: $(sound "$1")"; return 1; }
+    [[ "$(sound "$1")" =~ ^"speakers 83 1 0 headset "(49|50|51)" 0 1 microphone 100 1 1 webcam 100 0 0"$ ]] || { echo "after the menu: $(sound "$1")"; return 1; }
+    [ "$(pixel target/smoke/case_sound_menu.ppm 1230 510)" = eef2f8 ] || { echo "the menu is missing"; return 1; }
+}
+
 # run-shell.sh must not enter a later session whose socket has the same name.
 case_restart_other_session() {
     local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'
@@ -376,7 +404,7 @@ case_battery() {
     local name colors=; for name in "" _charging _low _none; do
         colors+=" $(python3 -I -c 'import sys
 data = open(sys.argv[1], "rb").read(); start = data.index(b"\n") + 1
-row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1100, 1165)]
+row = lambda y: [data[start + (y * 1280 + x) * 3:][:3].hex() for x in range(1126, 1140)]
 seen = {color for y in range(764, 790) for color in row(y)}
 print("".join(name for name, color in (("k", "1b1b1b"), ("g", "2e8b3d"), ("r", "c42b1c")) if color in seen) or "-")' target/smoke/case_battery$name.ppm)"
     done

@@ -4,9 +4,9 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::input::{ButtonState, InputTime, KeyState},
+    backend::input::{Axis, AxisSource, ButtonState, InputTime, KeyState},
     desktop::{LayerSurface, PopupManager, layer_map_for_output},
-    input::keyboard::Keycode,
+    input::{keyboard::Keycode, pointer::AxisFrame},
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
 
@@ -26,6 +26,8 @@ pub struct Step {
 enum Command {
     Move(f64, f64),
     Button(u32, ButtonState),
+    /// Turns the wheel by some notches, downwards if positive.
+    Scroll(i32),
     Key(Vec<Keycode>, KeyState),
     Tap(Vec<Keycode>),
     Run(String),
@@ -61,6 +63,7 @@ fn parse_line(line: &str) -> Option<Step> {
         }
         "press" => Command::Button(button()?, ButtonState::Pressed),
         "release" => Command::Button(button()?, ButtonState::Released),
+        "scroll" => Command::Scroll(argument.parse().ok()?),
         "down" => Command::Key(keys(argument)?, KeyState::Pressed),
         "up" => Command::Key(keys(argument)?, KeyState::Released),
         "key" => Command::Tap(keys(argument)?),
@@ -86,6 +89,10 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
             let code = match name {
                 "alt" => 56,
                 "brightness-down" => 224,
+                "mute" => 113,
+                "volume-down" => 114,
+                "volume-up" => 115,
+                "microphone-mute" => 190,
                 "brightness-up" => 225,
                 "shift" => 42,
                 "c" => 46,
@@ -135,6 +142,15 @@ impl Winux {
         let time = InputTime::now();
         match command {
             Command::Move(x, y) => self.on_pointer_motion((x, y).into(), time),
+            Command::Scroll(notches) => {
+                let Some(pointer) = self.seat.get_pointer() else { return };
+                let frame = AxisFrame::new(time)
+                    .source(AxisSource::Wheel)
+                    .value(Axis::Vertical, f64::from(notches) * 15.0)
+                    .v120(Axis::Vertical, notches * 120);
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
             Command::Button(button, state) => {
                 // Some menus open on the press, others on the release.
                 if state == ButtonState::Pressed || self.input_at.is_some() {

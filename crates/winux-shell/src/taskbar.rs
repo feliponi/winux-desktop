@@ -10,10 +10,12 @@ use iced_exwlshell::{
     reexport::{PixelSize, PopupAnchor, PopupGravity},
 };
 
+use winux_system::sound::Kind;
+
 use crate::{
     app::{Bar, Message, Shell},
     layout::{BAR, CLOCK, Slots},
-    status::{self, BatteryView},
+    status::{self, BatteryView, SoundView},
     style,
     tasks::Item,
 };
@@ -27,6 +29,16 @@ const MENU_PADDING: f32 = 6.0;
 pub struct Popup {
     pub id: Id,
     pub bar: Id,
+    pub menu: Menu,
+}
+
+pub enum Menu {
+    /// For an application.
+    Item(ItemMenu),
+    Sound,
+}
+
+pub struct ItemMenu {
     /// Position of the button.
     pub index: usize,
     /// Commands for the application, instead of a list of its windows.
@@ -47,7 +59,9 @@ impl Shell {
 
     /// Width of the clock and what is beside it.
     fn status_width(&self) -> f32 {
-        CLOCK + if self.battery.is_some() { status::BATTERY } else { 0.0 }
+        let battery = if self.battery.is_some() { status::BATTERY } else { 0.0 };
+        let sound = self.sound.as_ref().and_then(|view| view.sound.chosen(Kind::Output));
+        CLOCK + battery + if sound.is_some() { status::SOUND } else { 0.0 }
     }
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
@@ -81,10 +95,16 @@ impl Shell {
             text(self.time.format("%d/%m/%Y").to_string()).size(12),
         ]
         .align_x(Alignment::End);
+        let sound_open = self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.bar == bar.id && matches!(popup.menu, Menu::Sound));
+        let sound = self.sound.as_ref().and_then(|sound| sound.view(bar.id, sound_open));
         let status = row![]
+            .push(sound)
             .push(self.battery.as_ref().map(BatteryView::view))
             .push(clock)
-            .spacing(14)
+            .spacing(12)
             .align_y(Alignment::Center);
         let status = container(status)
             .align_right(Length::Fill)
@@ -121,23 +141,40 @@ impl Shell {
     }
 
     pub fn popup_settings(&self, popup: &Popup, bar: &Bar) -> IcedNewPopupSettings {
-        let rows = if popup.commands { commands(popup).len() } else { popup.item.windows.len() };
-        let height = rows as f32 * ROW + 2.0 * MENU_PADDING;
-        let slots = self.slots(bar);
+        let (width, height, left, button) = match &popup.menu {
+            Menu::Item(menu) => {
+                let commands = || commands(menu).len();
+                let rows = if menu.commands { commands() } else { menu.item.windows.len() };
+                let slots = self.slots(bar);
+                let height = rows as f32 * ROW + 2.0 * MENU_PADDING;
+                (MENU_WIDTH, height, slots.left(menu.index + 1), slots.width)
+            }
+            Menu::Sound => {
+                let height = self.sound.as_ref().map_or(0.0, SoundView::menu_height);
+                let left = (bar.width - self.status_width()).max(0.0);
+                (status::SOUND_MENU, height, left, status::SOUND)
+            }
+        };
         IcedNewPopupSettings::new(
             bar.id,
-            PixelSize::px(MENU_WIDTH as u32, height as u32),
+            PixelSize::px(width as u32, (height as u32).max(1)),
             // A little above the bar.
-            (slots.left(popup.index + 1) as i32, -6),
-            PixelSize::px((slots.width as u32).max(1), BAR as u32),
+            (left as i32, -6),
+            PixelSize::px((button as u32).max(1), BAR as u32),
         )
         .anchor(PopupAnchor::Top)
         .gravity(PopupGravity::Top)
     }
 
-    pub fn view_popup(&self, popup: &Popup) -> Element<'_, Message> {
+    pub fn view_popup<'a>(&'a self, popup: &'a Popup) -> Element<'a, Message> {
+        let popup = match &popup.menu {
+            Menu::Item(menu) => menu,
+            Menu::Sound => {
+                return self.sound.as_ref().map_or_else(|| space().into(), SoundView::view_menu);
+            }
+        };
         let name = self.app(&popup.item.id).map_or("Unknown program", |app| &app.name);
-        let rows: Vec<Element<'_, Message>> = if popup.commands {
+        let rows: Vec<Element<'a, Message>> = if popup.commands {
             commands(popup)
                 .into_iter()
                 .map(|(label, message)| entry(label.unwrap_or(name).to_string(), message, false))
@@ -159,7 +196,7 @@ impl Shell {
 }
 
 /// The commands for an application. Without a label it is the application's name.
-fn commands(popup: &Popup) -> Vec<(Option<&'static str>, Message)> {
+fn commands(popup: &ItemMenu) -> Vec<(Option<&'static str>, Message)> {
     let item = &popup.item;
     let mut commands = Vec::new();
     if item.known {
@@ -183,7 +220,7 @@ fn slot(face: Element<'_, Message>, selected: bool, width: f32) -> button::Butto
         .style(style::flat(selected))
 }
 
-fn entry<'a>(label: String, message: Message, selected: bool) -> Element<'a, Message> {
+pub fn entry<'a>(label: String, message: Message, selected: bool) -> Element<'a, Message> {
     let label = text(label).size(13).wrapping(text::Wrapping::None);
     button(container(label).center_y(Length::Fill).clip(true))
         .padding(Padding::ZERO.horizontal(12.0))

@@ -2,12 +2,15 @@
 
 mod battery;
 mod brightness;
+mod pause;
 mod service;
+pub mod sound;
 #[cfg(test)]
 mod testing;
 
 use std::{io, thread};
 
+use sound::Sound;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use zbus::Connection;
 
@@ -19,11 +22,13 @@ pub enum Update {
     Battery(Option<Battery>),
     /// Of the built-in screen, in percent.
     Brightness(Option<u8>),
+    Sound(Option<Sound>),
 }
 
 /// For changing things. Requests to what is not there have no effect.
 pub struct System {
     brightness: UnboundedSender<i8>,
+    sound: sound::Requests,
 }
 
 impl System {
@@ -31,14 +36,20 @@ impl System {
     pub fn change_brightness(&self, by: i8) {
         let _ = self.brightness.send(by);
     }
+
+    pub fn sound(&self, request: sound::Request) {
+        self.sound.send(request);
+    }
 }
 
-/// Follows the services on a thread of its own and reports what changes. Without a system bus there
+/// Follows the services on threads of its own and reports what changes. Without a system bus there
 /// are no services: that is logged and nothing else happens.
 ///
 /// `DBUS_SYSTEM_BUS_ADDRESS` chooses another bus, which tests need: the real services would change
-/// the settings of this computer.
-pub fn start(report: impl Fn(Update) + Send + 'static) -> io::Result<System> {
+/// the settings of this computer. For sound the variable is `PULSE_SERVER`.
+pub fn start(report: impl Fn(Update) + Clone + Send + 'static) -> io::Result<System> {
+    let report_sound = report.clone();
+    let sound = sound::start(None, move |sound| report_sound(Update::Sound(sound)))?;
     let (brightness, mut brightness_changes) = unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     thread::Builder::new().name("system".into()).spawn(move || {
@@ -62,5 +73,5 @@ pub fn start(report: impl Fn(Update) + Send + 'static) -> io::Result<System> {
             }
         });
     })?;
-    Ok(System { brightness })
+    Ok(System { brightness, sound })
 }

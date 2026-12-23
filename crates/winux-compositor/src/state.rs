@@ -51,13 +51,13 @@ use smithay::{
 use winux_wm::{Part, Screen, Switcher, WindowId, WindowStack};
 
 use crate::{
+    backend::Backend,
     handlers::xdg_shell::Menu,
     screens::Display,
     session_bus::SessionBus,
     taskbar::TaskbarState,
     title_bar::TitleBars,
     windows::{Managed, Unmapped},
-    winit::HostWindow,
 };
 
 pub struct Winux {
@@ -74,7 +74,7 @@ pub struct Winux {
     pub switcher: Option<Switcher>,
 
     /// What the screens are drawn on, and all that is particular to it.
-    pub backend: HostWindow,
+    pub backend: Backend,
     /// From left to right. Never empty once the session runs.
     pub displays: Vec<Display>,
     pub next_display_id: u32,
@@ -139,7 +139,7 @@ impl Winux {
     pub fn new(
         event_loop: &EventLoop<'static, Self>,
         display: wayland_server::Display<Self>,
-        backend: HostWindow,
+        backend: Backend,
         scale: f64,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
@@ -226,7 +226,7 @@ impl Winux {
 
     /// Sets what a program needs to find this session.
     fn prepare(&self, command: &mut Command) {
-        command.env("WAYLAND_DISPLAY", &self.socket_name);
+        command.env("WAYLAND_DISPLAY", &self.socket_name).env("XDG_SESSION_TYPE", "wayland");
         match self.x11_display {
             Some(number) => command.env("DISPLAY", format!(":{number}")),
             None => command.env_remove("DISPLAY"),

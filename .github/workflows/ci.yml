@@ -7,5 +7,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold dbus-daemon python3-dbusmock
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake pkg-config libwayland-dev libxkbcommon-dev libgbm-dev libseat-dev libinput-dev libudev-dev libegl-dev libgles-dev libpulse-dev mold dbus-daemon python3-dbusmock
       - run: scripts/check.sh

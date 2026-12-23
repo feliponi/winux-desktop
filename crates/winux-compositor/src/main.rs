@@ -1,11 +1,13 @@
-//! Winux compositor. Phase 1 runs nested inside a window of another desktop session.
+//! Winux compositor. Inside another desktop it opens a window, from a text console it takes the screen.
 
+mod backend;
 mod cli;
 mod cursor;
 mod dmabuf;
 mod focus;
 mod grabs;
 mod handlers;
+mod hardware;
 mod input;
 #[cfg(feature = "test-input")]
 mod input_script;
@@ -58,7 +60,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop: EventLoop<'static, Winux> = EventLoop::try_new()?;
     let display: Display<Winux> = Display::new()?;
-    let mut state = winit::init(&event_loop, display, &args)?;
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let init =
+        if is_set("WAYLAND_DISPLAY") || is_set("DISPLAY") { winit::init } else { hardware::init };
+    let mut state = init(&event_loop, display, &args)?;
 
     if let Some(after) = args.exit_after {
         event_loop.handle().insert_source(
@@ -92,6 +97,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.space.refresh();
         state.popups.cleanup();
         state.check_cursor();
+        if state.redraw_queued && state.backend.ready() {
+            state.redraw();
+        }
         if let Err(err) = state.display_handle.flush_clients() {
             tracing::warn!(%err, "could not flush clients");
         }

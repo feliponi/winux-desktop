@@ -8,7 +8,8 @@ pub struct Args {
     pub command: Option<String>,
     /// Stop after this long; used by automated tests.
     pub exit_after: Option<Duration>,
-    pub scale: f64,
+    /// Chosen by the screen if it is missing.
+    pub scale: Option<f64>,
     /// How many screens to simulate.
     pub outputs: usize,
     pub xwayland: bool,
@@ -24,7 +25,7 @@ impl Default for Args {
         Self {
             command: None,
             exit_after: None,
-            scale: 1.0,
+            scale: None,
             outputs: 1,
             xwayland: true,
             #[cfg(feature = "test-input")]
@@ -49,11 +50,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 parsed.exit_after = Some(Duration::from_secs(seconds));
             }
             "--scale" => {
-                parsed.scale = value()?
+                let scale = value()?
                     .parse()
                     .ok()
                     .filter(|scale| (0.5..=4.0).contains(scale))
                     .ok_or("--scale needs a number from 0.5 to 4")?;
+                parsed.scale = Some(scale);
             }
             "--outputs" => {
                 parsed.outputs = value()?
@@ -103,7 +105,7 @@ mod tests {
             Ok(Args {
                 command: Some("foot -e top".into()),
                 exit_after: Some(Duration::from_secs(8)),
-                scale: 1.5,
+                scale: Some(1.5),
                 outputs: 2,
                 xwayland: false,
                 ..Args::default()

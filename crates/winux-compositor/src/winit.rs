@@ -17,6 +17,7 @@ use smithay::{
 };
 
 use crate::{
+    backend::Backend,
     cli::Args,
     render::{BACKGROUND, SceneElement},
     state::Winux,
@@ -109,7 +110,8 @@ pub fn init(
         .with_visible(true);
     let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 
-    let mut state = Winux::new(event_loop, display, HostWindow::new(backend), args.scale)?;
+    let window = Backend::Window(Box::new(HostWindow::new(backend)));
+    let mut state = Winux::new(event_loop, display, window, args.scale.unwrap_or(1.0))?;
     state.advertise_dmabuf();
     state.set_screen_count(args.outputs);
 
@@ -172,7 +174,8 @@ impl Winux {
 
     /// Gives every screen its part of the host window.
     pub fn divide_window(&mut self) {
-        let size = self.backend.size();
+        let Backend::Window(window) = &mut self.backend else { return };
+        let size = window.size();
         let count = self.displays.len() as i32;
         for (index, display) in (0..).zip(&self.displays) {
             let output = &display.output;
@@ -186,7 +189,7 @@ impl Winux {
             output.change_current_state(Some(mode), None, None, None);
             output.set_preferred(mode);
         }
-        self.backend.damage_tracker = damage_tracker(size, self.scale);
+        window.damage_tracker = damage_tracker(size, self.scale);
         self.arrange_screens();
     }
 }

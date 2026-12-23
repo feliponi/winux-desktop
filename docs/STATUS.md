@@ -58,8 +58,8 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 **The order was changed on 2026-12-23:** first a Winux that runs on its own, and Winux AI at the end.
 
 1. **Phase 1b, now**, on branch `real-hardware`: Winux on its own, started from a text console, without a desktop around it. See
-   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese). Step 1 of 6 is done: what is particular to the window of the host is
-   in one module (`winit.rs`). Step 2 needs `libgbm-dev`, `libseat-dev`, `libinput-dev` and `libudev-dev`.
+   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese) and [how to run it](#on-the-computers-own-screen). Steps 1 and 2 of 6 are
+   done: what the screens are drawn on is separate (`backend.rs`), and Winux draws on the MacBook's own screen.
 2. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 3. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 4. Window frames, steps 3 to 6.
@@ -98,6 +98,16 @@ places with the same name the largest is taken unless the country or region is a
 
 A right click on a free place of the taskbar, on the clock or symbols beside it, or in the quick settings offers
 *Settings*. On a program's button it still shows the commands for that program. The clock is on one line.
+
+## On the computer's own screen
+
+Without a desktop around it, `winux-compositor` takes the screen instead of opening a window. For now, start it with
+`scripts/run-console.sh` in a text console (Ctrl+Alt+F3). It ends by itself after 60 seconds; `LIMIT` changes that. Ctrl+Alt+F2 leads
+to GNOME, which is not touched. logind opens the devices, through libseat, so no special rights are needed, and it restores the console if Winux crashes.
+
+First tried on 2026-12-23 on the MacBook Air: 2560x1600 at scale 2, typing, Start, sound, network and battery, and changing
+to GNOME and back three times. Not there yet: the pointer, screens besides the first, sleep, a lock screen. When another console comes to the
+front, one frame may fail with a warning, because the screen is gone before we are told.
 
 ## Transparency
 
@@ -223,7 +233,7 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 1. Clone inside the Linux file system (`~/`), not under `/mnt/c`, which is much slower to build on.
 2. Install Rust from [rustup](https://rustup.rs); `rust-toolchain.toml` selects the version. Then:
 
-       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
+       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libgbm-dev libseat-dev libinput-dev libudev-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
            alacritty python3-tk weston
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.

@@ -11,7 +11,10 @@ winux-apps = { path = "../winux-apps" }
 winux-config = { path = "../winux-config" }
 winux-ipc = { path = "../winux-ipc" }
 winux-wm = { path = "../winux-wm" }
-smithay = { workspace = true, features = ["backend_winit", "wayland_frontend", "desktop", "xwayland"] }
+smithay = { workspace = true, features = [
+    "backend_winit", "backend_drm", "backend_gbm", "backend_libinput", "backend_udev", "backend_session_libseat",
+    "wayland_frontend", "desktop", "xwayland",
+] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

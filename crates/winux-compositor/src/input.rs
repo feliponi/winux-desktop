@@ -17,7 +17,8 @@ use smithay::{
 use winux_wm::{Edges, WindowId};
 
 use crate::{
-    keybindings::{Action, Mods, action_for, switcher_action},
+    backend::Backend,
+    keybindings::{Action, Mods, action_for, console_action, switcher_action},
     state::Winux,
 };
 
@@ -28,7 +29,7 @@ pub const BTN_RIGHT: u32 = 0x111;
 impl Winux {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         #[cfg(feature = "test-input")]
-        if self.scripted {
+        if self.scripted && matches!(self.backend, Backend::Window(_)) {
             return;
         }
         match event {
@@ -100,7 +101,11 @@ impl Winux {
             }
             let symbol = key.raw_latin_sym_or_raw_current_sym().unwrap_or(Keysym::NoSymbol);
             let mods = Mods::from(modifiers);
+            let console = matches!(data.backend, Backend::Hardware(_))
+                .then(|| console_action(key.modified_sym()))
+                .flatten();
             let action = match data.switcher {
+                _ if console.is_some() => console,
                 Some(_) => switcher_action(mods, symbol),
                 None if symbol == Keysym::Escape && data.panel_menu_open() => {
                     Some(Action::CloseMenu)
@@ -128,6 +133,7 @@ impl Winux {
         if !matches!(
             action,
             Action::Nothing
+                | Action::Console(_)
                 | Action::Quit
                 | Action::Switch { .. }
                 | Action::CancelSwitch
@@ -142,6 +148,11 @@ impl Winux {
             Action::Quit => {
                 tracing::info!("quit requested");
                 self.loop_signal.stop();
+            }
+            Action::Console(number) => {
+                if let Backend::Hardware(hardware) = &mut self.backend {
+                    hardware.switch_console(number);
+                }
             }
             Action::Close => {
                 if let Some(id) = focused {

@@ -13,8 +13,8 @@
 1. **Separar a saída de vídeo:** hoje o compositor só sabe abrir uma janela. Isolo essa parte, sem mudar nada visível e sem pacotes novos.
 2. **Imagem na tela do MacBook:** 2560x1600, com escala. O programa escolhe sozinho: janela dentro de outro desktop, tela inteira no console.
 3. **Teclado, touchpad e ponteiro:** toque para clicar, rolagem com dois dedos, layout do seu teclado e cursor próprio, que hoje é desenhado pelo GNOME.
-4. **Trocar e voltar:** Ctrl+Alt+F1 a F12, fechar e abrir a tampa, suspender, e sair com o console funcionando.
-5. **Vários monitores:** ligar e desligar com o Winux aberto, cada um com sua escala. Os seus dois externos usam DisplayLink, um caminho diferente e mais lento; ficam por último nesta etapa.
+4. **Vários monitores** (antecipado em 2026-12-23, a pedido): a área de trabalho se estende, com uma barra de tarefas em cada tela e uma escala para cada uma. Ligar e desligar com o Winux aberto. Os seus dois externos usam DisplayLink: cada um aparece como uma placa separada, sem aceleração, para a qual a imagem é copiada.
+5. **Trocar e voltar:** Ctrl+Alt+F1 a F12 (já feito na etapa 2, por segurança), fechar e abrir a tampa, suspender, e sair com o console funcionando.
 6. **Fechamento:** uma hora de uso, memória, CPU em repouso, fluidez, documentação e revisão independente.
 
 ## Segurança nos testes

@@ -231,7 +231,8 @@ mod tests {
             states.expect(Some(50)).await;
             for _ in 0..2 {
                 send.send(Change::By(5)).unwrap();
-                assert_eq!(states.0.recv().await, Some(Some(50)));
+                // The service may be announced only now, which starts everything again.
+                states.expect(Some(50)).await;
             }
         })
         .await;

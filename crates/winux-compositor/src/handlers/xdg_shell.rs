@@ -54,7 +54,7 @@ impl XdgShellHandler for Winux {
         if let Some(managed) =
             self.id_for_surface(surface.wl_surface()).and_then(|id| self.windows.get_mut(&id))
         {
-            managed.app_id = app_id(&managed.window);
+            managed.app_id = crate::windows::cleaned(app_id(&managed.window));
             self.sync_taskbars();
         }
     }

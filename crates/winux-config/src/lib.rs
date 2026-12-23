@@ -105,12 +105,28 @@ impl Config {
     }
 }
 
-/// Changes the pinned applications and nothing else in the file.
-pub fn save_pinned(path: &Path, pinned: &[String]) -> Result<(), Box<dyn Error>> {
-    let mut document: DocumentMut = read(path)?.parse()?;
+/// Pins or unpins one application, changes nothing else in the file, and returns the new list.
+/// Without a list in the file, it starts from the default applications that are installed.
+pub fn save_pin(
+    path: &Path,
+    id: &str,
+    pinned: bool,
+    is_installed: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let text = read(path)?;
+    // With a mistake anywhere, the defaults are in use, and they must not replace the user's list.
+    let mut list = toml_edit::de::from_str::<Config>(&text)?.taskbar.pinned;
+    let mut document: DocumentMut = text.parse()?;
     let taskbar = document.entry("taskbar").or_insert(Item::Table(Table::new()));
     let taskbar = taskbar.as_table_like_mut().ok_or("`taskbar` is not a table")?;
-    taskbar.insert("pinned", value(pinned.iter().collect::<Array>()));
+    if !taskbar.contains_key("pinned") {
+        list.retain(|id| is_installed(id));
+    }
+    list.retain(|other| other != id);
+    if pinned {
+        list.push(id.into());
+    }
+    taskbar.insert("pinned", value(list.iter().collect::<Array>()));
 
     // Replace the file in one step: an interruption must not leave half of it. If it is a link,
     // keep the link and replace what it points to.
@@ -121,7 +137,7 @@ pub fn save_pinned(path: &Path, pinned: &[String]) -> Result<(), Box<dyn Error>>
     let new = path.with_extension("toml.new");
     fs::write(&new, document.to_string())?;
     fs::rename(new, path)?;
-    Ok(())
+    Ok(list)
 }
 
 fn read(path: &Path) -> io::Result<String> {

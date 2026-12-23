@@ -42,6 +42,11 @@ impl PointerGrab<Winux> for MoveGrab {
             handle.unset_grab(self, data, event.serial, event.time, true);
             return;
         };
+        if data.stack.is_fullscreen(self.id) {
+            // It went fullscreen during the drag. Its normal geometry must stay as it was.
+            handle.unset_grab(self, data, event.serial, event.time, true);
+            return;
+        }
 
         let delta = event.location - self.start_data.location;
         if data.stack.is_maximized(self.id) {

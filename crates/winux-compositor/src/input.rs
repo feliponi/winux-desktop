@@ -121,6 +121,13 @@ impl Winux {
     }
 
     fn perform(&mut self, action: Action) {
+        // A menu would keep the keyboard, whatever the action does. `switch` sees to it itself.
+        if !matches!(
+            action,
+            Action::Nothing | Action::Quit | Action::Switch { .. } | Action::CancelSwitch
+        ) {
+            self.dismiss_menu();
+        }
         let focused = self.stack.focused();
         match action {
             Action::Quit => {

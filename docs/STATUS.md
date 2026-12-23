@@ -18,11 +18,11 @@ Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. Finished step
 | 7. Start menu | Done, tested |
 | 8. Window switcher | Done, tested |
 | 9. Several monitors (`--outputs 2`) | Done, tested with simulated screens only |
-| 10. Crash test, measurements, documentation, independent review | Not started |
+| 10. Crash test, measurements, documentation, independent review | Done under WSL; the exit test and the measurements on the MacBook are open, see [the results](phase-2-results.md) |
 
 ### Session tests
 
-All 52 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 56 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -33,14 +33,14 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: run the two tests on the MacBook if it is at hand, then go on with step 10.
+Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3, or one
+of the [own applications](phase-0-architecture.md).
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
 ## Design for the remaining steps
 
-- **Shell crash:** programs run in their own process group and survive. Something has to restart the
-  shell; `winux-session` is planned for Phase 5, so for now a loop in a script is enough.
+None left in Phase 2.
 
 ## Decisions made on the way
 
@@ -53,12 +53,14 @@ To try it: `cargo build && target/debug/winux-compositor --command "target/debug
   returns to decides. New windows, Start and the switcher appear on the screen with the pointer. If a
   screen goes, its windows move to the first one and do not go back when it returns. Nested, all screens
   are drawn in one go and share one scale; real monitors (Phase 1b) need a frame and a scale for each.
+- **If the shell crashes**, programs survive because each has its own process group. `scripts/run-shell.sh`
+  starts the shell again until `winux-session` exists (Phase 5).
 - **Recent programs** are kept in `$XDG_STATE_HOME/winux/recent`, including those started from the
   taskbar. Pinned programs are the same in the taskbar and the Start menu.
 - **The shell draws with the GPU (Iced with wgpu).** Moving the whole menu at 2560x1600, scale 1.5,
   took 33 ms per frame on the CPU, over the 16 ms limit, and 8 ms on the GPU. It is expected to cost
-  about 115 MiB more, by the Phase 1 numbers; confirm the 300 MiB limit in step 10. The architecture
-  document still says CPU renderer (section Rendering, risk 2): correct it in step 10.
+  about 115 MiB more, by the Phase 1 numbers. Under WSL everything together stays below 200 MiB; the
+  MacBook has yet to confirm the 300 MiB limit.
 - **The wallpaper bypasses Iced** and its memory is freed once the compositor has a copy.
 - `iced_exwlshell` stays at 0.20.1, with its companion crates, because newer ones need a newer Rust than
   the pinned 1.93.1.

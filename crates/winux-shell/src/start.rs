@@ -145,7 +145,8 @@ impl Start {
     pub fn settings(&self, bar: &Bar, left: bool) -> NewLayerShellSettings {
         NewLayerShellSettings {
             size: LayerSize::px(SIZE.0 as u32, self.height as u32),
-            layer: Layer::Top,
+            // Also in front of a fullscreen window.
+            layer: Layer::Overlay,
             anchor: if left { Anchor::Bottom | Anchor::Left } else { Anchor::Bottom },
             // Stay clear of the taskbar without reserving space.
             exclusive_zone: Some(0),

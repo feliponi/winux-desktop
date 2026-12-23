@@ -23,19 +23,17 @@ and open <http://localhost:8000/winux-desktop/>.
 
 ## Deployment
 
-A push to the **`website`** branch runs `.github/workflows/deploy-website.yml`, which publishes this
-directory with the official GitHub Pages actions. Pushes to other branches do not publish anything.
+A push to **`main`** that changes this directory runs `.github/workflows/deploy-website.yml`, which
+publishes it with the official GitHub Pages actions. Other pushes do not publish anything.
 
-It can also be started by hand under *Actions → deploy website → Run workflow*, with the `website`
-branch selected. GitHub shows that button only once the workflow file is on the default branch, `main`.
+It can also be started by hand under *Actions → deploy website → Run workflow*, with the `main`
+branch selected.
 
 ### Settings needed once
 
 1. *Settings → Pages → Build and deployment → Source*: choose **GitHub Actions**.
-2. *Settings → Environments → github-pages → Deployment branches and tags*: make sure that `website`
-   is allowed. GitHub creates this environment with only the default branch in it, and then rejects
-   deployments from `website`. If the environment is not there yet, do step 1 first.
-3. Push to `website`, or run the failed workflow again.
+2. *Settings → Environments → github-pages → Deployment branches and tags*: make sure that `main`
+   is allowed, or deployments are rejected.
 
 ## Keeping it up to date
 

@@ -3,7 +3,7 @@
 //! The login manager (logind, through libseat) opens the devices for us, so no special rights are needed. It
 //! also takes them away while another console is in front, and restores the console if we crash.
 
-use std::path::Path;
+use std::{io::ErrorKind, path::Path};
 
 use smithay::{
     backend::{
@@ -12,22 +12,26 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, DrmEvent,
-            compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement},
+            DrmDevice, DrmDeviceFd, DrmError, DrmEvent,
+            compositor::{DrmCompositor, FrameError, FrameFlags, PrimaryPlaneElement},
             exporter::gbm::{GbmFramebufferExporter, NodeFilter},
         },
         egl::{EGLContext, EGLDisplay},
-        input::InputEvent,
+        input::{InputEvent, InputTime},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::gles::GlesRenderer,
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
+    input::keyboard::LedState,
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::EventLoop,
         drm::control::{Device, ModeTypeFlags, connector, crtc},
-        input::Libinput,
+        input::{
+            AccelProfile, ClickMethod, Device as InputDevice, DeviceCapability, Libinput,
+            ScrollMethod,
+        },
         rustix::fs::OFlags,
         wayland_server::Display,
     },
@@ -37,6 +41,7 @@ use smithay::{
 use crate::{
     backend::Backend,
     cli::Args,
+    pointer_theme::PointerTheme,
     render::{BACKGROUND, SceneElement},
     state::Winux,
 };
@@ -53,6 +58,9 @@ pub struct Hardware {
     size: Size<i32, Physical>,
     /// A frame is on its way to the screen. The next one has to wait for it.
     in_flight: bool,
+    /// For their lights.
+    keyboards: Vec<InputDevice>,
+    pub pointer_theme: PointerTheme,
 }
 
 pub fn init(
@@ -123,17 +131,38 @@ pub fn init(
     let mut input = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
     input.udev_assign_seat(&seat).map_err(|()| "no access to the keyboard")?;
 
-    let hardware = Hardware { renderer, compositor, device, session, size, in_flight: false };
+    let hardware = Hardware {
+        renderer,
+        compositor,
+        device,
+        session,
+        size,
+        in_flight: false,
+        keyboards: Vec::new(),
+        pointer_theme: PointerTheme::of_user(),
+    };
     let mut state = Winux::new(event_loop, display, Backend::Hardware(Box::new(hardware)), scale)?;
     state.advertise_dmabuf();
     state.add_display(output);
     state.arrange_screens();
+    let middle = state.desktop_geometry().size.to_f64();
+    state.on_pointer_motion((middle.w / 2.0, middle.h / 2.0).into(), InputTime::now());
 
     let handle = event_loop.handle();
     handle.insert_source(LibinputInputBackend::new(input.clone()), |event, _, state| {
-        // The pointer follows with a picture of its own.
-        if matches!(event, InputEvent::Keyboard { .. }) {
-            state.process_input_event(event);
+        let leds = state.seat.get_keyboard().map(|keyboard| keyboard.led_state());
+        match (event, &mut state.backend) {
+            (InputEvent::DeviceAdded { mut device }, Backend::Hardware(hardware)) => {
+                set_up(&mut device);
+                if device.has_capability(DeviceCapability::Keyboard) {
+                    device.led_update(leds.unwrap_or_default().into());
+                    hardware.keyboards.push(device);
+                }
+            }
+            (InputEvent::DeviceRemoved { device }, Backend::Hardware(hardware)) => {
+                hardware.keyboards.retain(|other| *other != device);
+            }
+            (event, _) => state.process_input_event(event),
         }
     })?;
     handle.insert_source(device_events, |event, _, state| {
@@ -225,10 +254,43 @@ impl Hardware {
             element.sync.wait()?;
         }
         drop(frame);
-        self.compositor.queue_frame(())?;
-        self.in_flight = true;
-        Ok(true)
+        match self.compositor.queue_frame(()) {
+            Ok(()) => {
+                self.in_flight = true;
+                Ok(true)
+            }
+            // Another console came to the front, and we are about to hear of it. The screen is drawn again after that.
+            Err(FrameError::DrmError(DrmError::Access(err)))
+                if err.source.kind() == ErrorKind::PermissionDenied =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
+        }
     }
+
+    pub fn show_leds(&mut self, state: LedState) {
+        for keyboard in &mut self.keyboards {
+            keyboard.led_update(state.into());
+        }
+    }
+}
+
+/// Touchpads behave as in GNOME on Ubuntu: a touch clicks, two fingers scroll and click right, what is under them
+/// follows the fingers. Mice stay as they are.
+fn set_up(device: &mut InputDevice) {
+    let is_touchpad = device.config_tap_finger_count() > 0;
+    tracing::info!("input device {}, touchpad: {is_touchpad}", device.name());
+    if !is_touchpad {
+        return;
+    }
+    // What a device cannot do, it refuses, and nothing is lost.
+    let _ = device.config_tap_set_enabled(true);
+    let _ = device.config_scroll_set_method(ScrollMethod::TwoFinger);
+    let _ = device.config_scroll_set_natural_scroll_enabled(true);
+    let _ = device.config_click_set_method(ClickMethod::Clickfinger);
+    let _ = device.config_dwt_set_enabled(true);
+    let _ = device.config_accel_set_profile(AccelProfile::Adaptive);
 }
 
 fn open(

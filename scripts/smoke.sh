@@ -15,7 +15,8 @@ export PATH=/usr/bin:$PATH
 [ -n "${WINUX_BIN:-}" ] || cp --remove-destination target/debug/winux-compositor "$BIN" || exit 1
 # Download it before several cases need it at once.
 scripts/test-sound-server.sh || exit 1
-export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
+# Letters are typed by their place on an American keyboard, whatever the one of this computer is.
+export XKB_DEFAULT_LAYOUT=us NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
 # Runs last 4 s, or 3 s longer than the input script, unless --exit-after says otherwise.

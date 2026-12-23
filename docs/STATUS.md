@@ -58,8 +58,9 @@ Portuguese), then stage AI-01 of [Winux AI](winux-ai.md#9-stages), then the othe
 **The order was changed on 2026-12-23:** first a Winux that runs on its own, and Winux AI at the end.
 
 1. **Phase 1b, now**, on branch `real-hardware`: Winux on its own, started from a text console, without a desktop around it. See
-   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese) and [how to run it](#on-the-computers-own-screen). Steps 1 and 2 of 6 are
-   done: what the screens are drawn on is separate (`backend.rs`), and Winux draws on the MacBook's own screen.
+   [the plan](superpowers/plans/2026-12-23-real-hardware.md) (in Portuguese) and [how to run it](#on-the-computers-own-screen). Steps 1 to 3 of 6 are
+   done: what the screens are drawn on is separate (`backend.rs`), Winux draws on the MacBook's own screen, and pointer, touchpad and
+   keyboard layout work. **Next:** the external screens.
 2. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 3. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 4. Window frames, steps 3 to 6.
@@ -106,7 +107,13 @@ Without a desktop around it, `winux-compositor` takes the screen instead of open
 to GNOME, which is not touched. logind opens the devices, through libseat, so no special rights are needed, and it restores the console if Winux crashes.
 
 First tried on 2026-12-23 on the MacBook Air: 2560x1600 at scale 2, typing, Start, sound, network and battery, and changing
-to GNOME and back three times. Not there yet: the pointer, screens besides the first, sleep, a lock screen. When another console comes to the
+to GNOME and back three times; then the pointer, a mouse, the touchpad and the light of Caps Lock.
+
+The keyboard layout is that of the system (`/etc/default/keyboard` or `/etc/vconsole.conf`), only the first one if there are several.
+Touchpads behave as in GNOME on Ubuntu; there are no settings for this yet. The pointer has the theme of GNOME, and
+24 pixels of the screen whatever the scale (`XCURSOR_THEME`, `XCURSOR_SIZE` change it). X11 programs that draw their own pointer show it larger.
+
+Not there yet: screens besides the first, sleep, a lock screen. When another console comes to the
 front, one frame may fail with a warning, because the screen is gone before we are told.
 
 ## Transparency

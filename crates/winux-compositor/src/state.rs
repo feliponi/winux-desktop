@@ -53,6 +53,7 @@ use winux_wm::{Part, Screen, Switcher, WindowId, WindowStack};
 use crate::{
     backend::Backend,
     handlers::xdg_shell::Menu,
+    keyboard::Layout,
     screens::Display,
     session_bus::SessionBus,
     taskbar::TaskbarState,
@@ -145,7 +146,11 @@ impl Winux {
         let dh = display.handle();
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "winux");
-        seat.add_keyboard(Default::default(), 400, 30)?;
+        let layout = Layout::of_system();
+        if let Err(err) = seat.add_keyboard(layout.config(), 400, 30) {
+            tracing::warn!(%err, ?layout, "this keyboard layout does not work, using the default");
+            seat.add_keyboard(Default::default(), 400, 30)?;
+        }
         seat.add_pointer();
 
         let socket_name = listen(display, event_loop)?;

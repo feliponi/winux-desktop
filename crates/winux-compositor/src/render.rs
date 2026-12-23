@@ -12,15 +12,12 @@ use smithay::{
     },
     desktop::{Space, Window, layer_map_for_output, utils::send_frames_surface_tree},
     output::Output,
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::protocol::wl_surface::WlSurface,
-    },
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
 
-use crate::{cursor, state::Winux, title_bar};
+use crate::{cursor::Pointer, state::Winux, title_bar};
 
 pub const BACKGROUND: [f32; 4] = [0.05, 0.12, 0.22, 1.0];
 /// Frame interval used when nothing was drawn, so the host does not pace us.
@@ -65,7 +62,7 @@ impl Winux {
 
     /// Draws the damaged parts and returns whether there were any.
     fn draw(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
-        let (scene, cursor) = (self.scene(), self.cursor_picture());
+        let (scene, cursor) = (self.scene(), self.pointer());
         let bars = title_bar::Scene {
             windows: &self.windows,
             stack: &self.stack,
@@ -135,16 +132,12 @@ impl Scene {
         &self,
         space: &Space<Window>,
         bars: &title_bar::Scene<'_>,
-        cursor: Option<&(WlSurface, Point<i32, Logical>)>,
+        pointer: Option<&Pointer>,
         renderer: &mut GlesRenderer,
     ) -> Vec<SceneElement> {
         let scale = self.scale;
-        let mut elements: Vec<SceneElement> = cursor
-            .map(|cursor| cursor::elements(cursor, scale, renderer))
-            .unwrap_or_default()
-            .into_iter()
-            .map(Into::into)
-            .collect();
+        let mut elements =
+            pointer.map(|pointer| pointer.elements(scale, renderer)).unwrap_or_default();
         for screen in &self.screens {
             elements.extend(screen.elements(screen.front, scale, renderer));
         }
@@ -206,7 +199,7 @@ impl Winux {
         let size = self.backend.size();
         let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
         let mut tracker = OutputDamageTracker::new(size, self.scale, Transform::Normal);
-        let (scene, cursor) = (self.scene(), self.cursor_picture());
+        let (scene, cursor) = (self.scene(), self.pointer());
         let renderer = self.backend.renderer();
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut texture)?;

@@ -12,7 +12,9 @@ mod input;
 #[cfg(feature = "test-input")]
 mod input_script;
 mod keybindings;
+mod keyboard;
 mod label;
+mod pointer_theme;
 mod render;
 mod screens;
 mod session_bus;

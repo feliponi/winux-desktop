@@ -7,13 +7,14 @@ pub mod xdg_shell;
 
 use std::os::fd::OwnedFd;
 
-use crate::{focus::KeyboardFocus, state::Winux};
+use crate::{backend::Backend, focus::KeyboardFocus, state::Winux};
 
 //
 // Wl Seat
 //
 
 use smithay::input::dnd::{DnDGrab, DndGrabHandler, GrabType, Source};
+use smithay::input::keyboard::LedState;
 use smithay::input::pointer::Focus;
 use smithay::input::tablet::TabletSeatHandler;
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -43,6 +44,12 @@ impl SeatHandler for Winux {
         image: smithay::input::pointer::CursorImageStatus,
     ) {
         self.set_cursor(image);
+    }
+
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, state: LedState) {
+        if let Backend::Hardware(hardware) = &mut self.backend {
+            hardware.show_leds(state);
+        }
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocus>) {

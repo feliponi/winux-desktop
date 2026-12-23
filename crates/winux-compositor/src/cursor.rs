@@ -1,5 +1,7 @@
 //! The pointer's shape. The backend shows named shapes; pictures supplied by applications are ours.
 
+use std::rc::Rc;
+
 use smithay::{
     backend::renderer::{
         element::{
@@ -14,7 +16,12 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use crate::state::Winux;
+use crate::{backend::Backend, pointer_theme::Picture, render::SceneElement, state::Winux};
+
+pub enum Pointer {
+    Surface(WlSurface, Point<i32, Logical>),
+    Named(Rc<Picture>, Point<f64, Logical>),
+}
 
 impl Winux {
     pub fn set_cursor(&mut self, cursor: CursorImageStatus) {
@@ -35,7 +42,18 @@ impl Winux {
         self.set_cursor(CursorImageStatus::Named(icon));
     }
 
-    /// The picture to draw as pointer and where, if the application supplied one.
+    /// What we have to draw as pointer, and where. Nothing if the host does it.
+    pub fn pointer(&mut self) -> Option<Pointer> {
+        if let Some((surface, location)) = self.cursor_picture() {
+            return Some(Pointer::Surface(surface, location));
+        }
+        let CursorImageStatus::Named(icon) = self.cursor else { return None };
+        let Backend::Hardware(hardware) = &mut self.backend else { return None };
+        let location = self.seat.get_pointer()?.current_location();
+        Some(Pointer::Named(hardware.pointer_theme.picture(icon)?, location))
+    }
+
+    /// The picture of an application and where it belongs, if one was supplied.
     pub fn cursor_picture(&self) -> Option<(WlSurface, Point<i32, Logical>)> {
         let CursorImageStatus::Surface(surface) = &self.cursor else { return None };
         if !surface.alive() {
@@ -56,11 +74,25 @@ impl Winux {
     }
 }
 
-pub fn elements(
-    (surface, location): &(WlSurface, Point<i32, Logical>),
-    scale: f64,
-    renderer: &mut GlesRenderer,
-) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
-    let location = location.to_physical_precise_round::<_, i32>(scale);
-    render_elements_from_surface_tree(renderer, surface, location, scale, 1.0, Kind::Cursor)
+impl Pointer {
+    pub fn elements(&self, scale: f64, renderer: &mut GlesRenderer) -> Vec<SceneElement> {
+        match self {
+            Self::Surface(surface, location) => {
+                let location = location.to_physical_precise_round::<_, i32>(scale);
+                let drawn: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        location,
+                        scale,
+                        1.0,
+                        Kind::Cursor,
+                    );
+                drawn.into_iter().map(Into::into).collect()
+            }
+            Self::Named(picture, location) => {
+                picture.element(*location, scale, renderer).map(Into::into).into_iter().collect()
+            }
+        }
+    }
 }

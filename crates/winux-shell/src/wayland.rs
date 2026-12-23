@@ -5,7 +5,7 @@ use std::{
     fs::File,
     io::Write,
     os::fd::AsFd,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
 };
 
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -67,11 +67,11 @@ struct Shared {
 
 impl Shared {
     fn windows(&self) -> MutexGuard<'_, BTreeMap<u64, Handle>> {
-        self.windows.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.windows)
     }
 
     fn serial(&self) -> MutexGuard<'_, Option<u32>> {
-        self.serial.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.serial)
     }
 }
 
@@ -132,10 +132,10 @@ struct State {
     windows: BTreeMap<u64, Window>,
     next_window: u64,
     compositor: WlCompositor,
-    shm: WlShm,
     viewporter: WpViewporter,
     layer_shell: ZwlrLayerShellV1,
-    wallpaper: Wallpaper,
+    /// Sends work to the thread that draws wallpapers.
+    painter: mpsc::Sender<Picture>,
     /// By registry name.
     screens: HashMap<u32, Screen>,
 }
@@ -150,8 +150,20 @@ struct Screen {
     rotated: bool,
     /// The size the compositor gave the wallpaper.
     size: Option<(u32, u32)>,
-    /// `mode` and `size` of the picture that is shown.
-    drawn: Option<((u32, u32), (u32, u32))>,
+    /// `mode` and `size` of the picture that is shown or being drawn.
+    wanted: Wanted,
+}
+
+type Wanted = Arc<Mutex<Option<((u32, u32), (u32, u32))>>>;
+
+/// A wallpaper to draw. Outdated once `wanted` is no longer `(mode, size)`.
+struct Picture {
+    surface: WlSurface,
+    viewport: WpViewport,
+    mode: (u32, u32),
+    rotated: bool,
+    size: (u32, u32),
+    wanted: Wanted,
 }
 
 /// Shows the wallpaper and reports windows from a thread of its own.
@@ -176,16 +188,17 @@ pub fn start_thread(
         tracing::warn!("this compositor does not tell which windows are open");
     }
     let (sender, receiver) = unbounded();
+    let shm = globals.bind(&qh, 1..=1, ())?;
+    let (painter, pictures) = mpsc::channel();
     let mut state = State {
         shared: shared.clone(),
         sender,
         windows: BTreeMap::new(),
         next_window: 0,
         compositor: globals.bind(&qh, 4..=6, ())?,
-        shm: globals.bind(&qh, 1..=1, ())?,
         viewporter: globals.bind(&qh, 1..=1, ())?,
         layer_shell: globals.bind(&qh, 1..=4, ())?,
-        wallpaper,
+        painter,
         screens: HashMap::new(),
     };
     for global in globals.contents().clone_list() {
@@ -193,6 +206,16 @@ pub fn start_thread(
             state.add_screen(globals.registry(), global.name, global.version, &qh);
         }
     }
+    // Drawing takes long enough to hold up news about windows, so it has its own thread.
+    let connection = shared.connection.clone();
+    std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
+        for picture in pictures {
+            picture.show(&wallpaper, &shm, &qh);
+            if let Err(err) = connection.flush() {
+                tracing::warn!("could not reach the compositor: {err}");
+            }
+        }
+    })?;
     std::thread::Builder::new().name("wayland".into()).spawn(move || {
         let err = loop {
             if let Err(err) = queue.blocking_dispatch(&mut state) {
@@ -238,13 +261,16 @@ impl State {
             mode: (0, 0),
             rotated: false,
             size: None,
-            drawn: None,
+            wanted: Wanted::default(),
         };
         self.screens.insert(name, screen);
     }
 
     fn remove_screen(&mut self, name: u32) {
         if let Some(screen) = self.screens.remove(&name) {
+            // Held until the end, so that no picture is shown on what is destroyed here.
+            let mut wanted = lock(&screen.wanted);
+            *wanted = None;
             screen.viewport.destroy();
             screen.layer.destroy();
             screen.surface.destroy();
@@ -254,28 +280,57 @@ impl State {
         }
     }
 
-    /// Draws the wallpaper of a screen if its size changed.
-    fn refresh_wallpaper(&mut self, name: u32, qh: &QueueHandle<Self>) {
-        let Some(screen) = self.screens.get_mut(&name) else { return };
-        let (Some(size), (1.., 1..)) = (screen.size, screen.mode) else { return };
-        if screen.drawn == Some((screen.mode, size)) {
+    /// Has the wallpaper of a screen drawn if its size changed.
+    fn refresh_wallpaper(&mut self, name: u32) {
+        let Some(screen) = self.screens.get(&name) else { return };
+        let (Some(size), mode @ (1.., 1..)) = (screen.size, screen.mode) else { return };
+        if lock(&screen.wanted).replace((mode, size)) == Some((mode, size)) {
             return;
         }
-        let (width, height) =
-            if screen.rotated { (screen.mode.1, screen.mode.0) } else { screen.mode };
-        let pixels = crate::wallpaper::draw(&self.wallpaper, width, height);
-        match create_buffer(&self.shm, &pixels, width, height, qh) {
+        // Fails only while the program ends.
+        let _ = self.painter.send(Picture {
+            surface: screen.surface.clone(),
+            viewport: screen.viewport.clone(),
+            mode,
+            rotated: screen.rotated,
+            size,
+            wanted: screen.wanted.clone(),
+        });
+    }
+}
+
+impl Picture {
+    fn show(&self, wallpaper: &Wallpaper, shm: &WlShm, qh: &QueueHandle<State>) {
+        let current = Some((self.mode, self.size));
+        if *lock(&self.wanted) != current {
+            return;
+        }
+        let (width, height) = if self.rotated { (self.mode.1, self.mode.0) } else { self.mode };
+        let pixels = crate::wallpaper::draw(wallpaper, width, height);
+        let mut wanted = lock(&self.wanted);
+        // The screen may have changed or gone in the meantime.
+        if *wanted != current {
+            return;
+        }
+        match create_buffer(shm, &pixels, width, height, qh) {
             Ok(buffer) => {
-                screen.surface.attach(Some(&buffer), 0, 0);
-                screen.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
-                screen.viewport.set_destination(size.0 as i32, size.1 as i32);
-                screen.surface.commit();
-                screen.drawn = Some((screen.mode, size));
+                self.surface.attach(Some(&buffer), 0, 0);
+                self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+                self.viewport.set_destination(self.size.0 as i32, self.size.1 as i32);
+                self.surface.commit();
                 tracing::debug!("wallpaper {width}x{height}");
             }
-            Err(err) => tracing::warn!("could not create the wallpaper: {err}"),
+            Err(err) => {
+                // Try again at the next change.
+                *wanted = None;
+                tracing::warn!("could not create the wallpaper: {err}");
+            }
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn create_buffer(
@@ -323,7 +378,7 @@ impl Dispatch<WlOutput, u32> for State {
         event: wl_output::Event,
         &name: &u32,
         _: &Connection,
-        qh: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
     ) {
         let Some(screen) = state.screens.get_mut(&name) else { return };
         match event {
@@ -339,7 +394,7 @@ impl Dispatch<WlOutput, u32> for State {
                     Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270
                 );
             }
-            wl_output::Event::Done => state.refresh_wallpaper(name, qh),
+            wl_output::Event::Done => state.refresh_wallpaper(name),
             _ => {}
         }
     }
@@ -352,7 +407,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, u32> for State {
         event: zwlr_layer_surface_v1::Event,
         &name: &u32,
         _: &Connection,
-        qh: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
     ) {
         match event {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
@@ -360,7 +415,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, u32> for State {
                 if let Some(screen) = state.screens.get_mut(&name) {
                     screen.size = Some((width, height));
                 }
-                state.refresh_wallpaper(name, qh);
+                state.refresh_wallpaper(name);
             }
             zwlr_layer_surface_v1::Event::Closed => state.remove_screen(name),
             _ => {}

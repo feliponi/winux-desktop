@@ -25,22 +25,18 @@ reviewed. The plan being followed is
 The taskbar compiles and appears, with icons, the active marker and the clock. Unit tests of
 `winux-shell` pass (11). `scripts/check.sh` passes. Session tests in `scripts/smoke.sh`:
 
-| Test | Last result |
-|---|---|
-| `case_taskbar_launch`, `case_taskbar_list` | Pass |
-| `case_taskbar_click` | **Fails**: the window is not seen minimized and then restored as expected |
-| `case_taskbar_menu` | **Fails**: a right click showed no menu in the screenshot, and the window was not closed |
+all 45 pass on Ubuntu 26.04 under WSL (2026-12-23), including `case_taskbar_click` and
+`case_taskbar_menu`, which failed on the MacBook. **They have not been run on the MacBook again.**
 
-Probable cause, not proven: right after starting, the shell learns of open windows only 2 to 3.5 s
-late, so a click on a running program starts it again. This is while about 100 icons arrive, each as a
-message that redraws everything. Try delivering icons in batches, and drawing less per message
-(`redraw_scope`). Then check whether the tests still fail. Click positions in the tests are calculated by hand, so the tests may be
-wrong too. The other session tests have not been run since the shell was added.
+The shell learned of open windows late because the wallpaper was drawn on the thread that receives
+Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
+a quarter of a processor core, windows are listed after 0.6-1.3 s instead of 1.5-2.5 s. The rest is
+probably the start of the GPU renderer. The number of icons made no difference: 150 were as fast as 2.
 
-Next:
+`menu_ms` in the logs counts from releasing the button, but the taskbar's menus open on pressing it, so
+the number means nothing for them.
 
-1. Fix the slow start described above and see whether the two tests pass; logs and screenshots are in `target/smoke/`.
-2. Run `scripts/check.sh` and the whole `scripts/smoke.sh`, then commit and go on with step 7.
+Next: run the two tests on the MacBook if it is at hand, then go on with step 7.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
@@ -90,7 +86,7 @@ To try it: `cargo build && target/debug/winux-compositor --command "target/debug
 
 ## Continuing on Windows 11 with WSL
 
-**Not tested yet.** Winux needs a Wayland session to open its window in, which WSL 2 provides through
+**Works**, tried on 2026-12-23 with Ubuntu 26.04. Winux needs a Wayland session to open its window in, which WSL 2 provides through
 WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 
 1. Clone inside the Linux file system (`~/`), not under `/mnt/c`, which is much slower to build on.
@@ -100,6 +96,13 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
            alacritty python3-tk
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.
+
+Two things keep `scripts/smoke.sh` from passing there as it is. Without `LIBGL_ALWAYS_SOFTWARE=1` an EGL
+error is logged, which fails every test. WSLg also mounts `/tmp/.X11-unix` read-only, so Xwayland cannot
+start. This gives the tests a private one, without root and without changing the system:
+
+    LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl unshare --user --map-current-user --mount --keep-caps sh -c \
+        'mount -t tmpfs -o mode=1777 tmpfs /tmp/.X11-unix && exec scripts/smoke.sh'
 
 What may differ there:
 

@@ -88,6 +88,20 @@ $(click 2800 '640 776')
     layout "$1" 1 && expect "the window restored with the keyboard" '[ $focused$keyboard = truetrue ]'
 }
 
+# A wallpaper that takes long to load must not hold up the list of windows. Reading a pipe waits
+# until something opens it for writing, so this does not depend on the speed of the machine.
+case_taskbar_slow_wallpaper() {
+    local pipe=${1%.log}.pipe; rm -f "$pipe"; mkfifo "$pipe"
+    run "$1" --command "$(shell_with "$1" "$PINNED
+wallpaper.image = \"$pipe\"") & exec foot" --input-script "$(script "$1" \
+"$(click 2000 '640 776')
+2700 state
+2800 run timeout 2 sh -c ': >$pipe'
+4000 state")" || return 1
+    has "$1" "layout empty" && has "$1" "wallpaper 1280x800" || return 1
+    [ "$(grep -oE 'layout empty|wallpaper 1280x800' "$1" | head -n1)" = "layout empty" ] || { echo "the wallpaper did not wait"; return 1; }
+}
+
 case_taskbar_menu() {
     run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
 "2000 move 640 776

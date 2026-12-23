@@ -37,6 +37,19 @@ pub fn filled(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
+/// One of several things to choose from.
+pub fn choice(selected: bool) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: selected.then_some(Background::Color(Color::WHITE)),
+        border: Border {
+            color: if selected { ACCENT } else { Color::TRANSPARENT },
+            width: 2.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 /// A field to type in.
 pub fn field(_: &iced::Theme, _: text_input::Status) -> text_input::Style {
     text_input::Style {

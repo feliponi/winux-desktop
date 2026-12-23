@@ -26,6 +26,7 @@ use crate::{
     layout::BAR,
     recent,
     start::{self, Start},
+    switcher::Switcher,
     taskbar::Popup,
     tasks::{self, Click, Item, Window},
     wayland::Control,
@@ -48,6 +49,7 @@ pub struct Shell {
     /// The open menu of the taskbar.
     pub popup: Option<Popup>,
     pub start: Option<Start>,
+    switcher: Option<Switcher>,
     /// Ids of the programs started last, the latest first.
     pub recent: Vec<String>,
     recent_path: Option<PathBuf>,
@@ -114,6 +116,7 @@ impl Shell {
             bars: Vec::new(),
             popup: None,
             start: None,
+            switcher: None,
             recent: recent_path.as_deref().map(recent::load).unwrap_or_default(),
             recent_path,
         };
@@ -181,7 +184,7 @@ impl Shell {
             }
             Message::Screen(event) => return self.on_screen(event),
             Message::Surface(id, event) => return self.on_surface(id, &event),
-            Message::Compositor(winux_ipc::Event::ToggleStart) => return self.toggle_start(None),
+            Message::Compositor(event) => return self.on_compositor(event),
             Message::Start(bar) => return self.toggle_start(bar),
             Message::Search(query) => {
                 let selected = (!query.trim().is_empty()
@@ -235,6 +238,8 @@ impl Shell {
             self.view_popup(popup)
         } else if let Some(start) = self.start.as_ref().filter(|start| start.id == id) {
             self.view_start(start)
+        } else if let Some(switcher) = self.switcher.as_ref().filter(|it| it.id == id) {
+            self.view_switcher(switcher)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
             self.view_bar(bar)
         } else {
@@ -289,6 +294,8 @@ impl Shell {
 
     fn on_surface(&mut self, id: Id, event: &window::Event) -> Task<Message> {
         match event {
+            // Closed again before it had appeared, when there was nothing to close yet.
+            window::Event::Opened { .. } if !self.is_known(id) => return close(id),
             window::Event::Opened { .. } if self.is_start(id) => {
                 return operation::focus(start::SEARCH);
             }
@@ -305,6 +312,35 @@ impl Shell {
             _ => {}
         }
         Task::none()
+    }
+
+    /// Whether a surface is still wanted.
+    fn is_known(&self, id: Id) -> bool {
+        self.bars.iter().any(|bar| bar.id == id)
+            || self.popup.as_ref().is_some_and(|popup| popup.id == id)
+            || self.is_start(id)
+            || self.switcher.as_ref().is_some_and(|switcher| switcher.id == id)
+    }
+
+    fn on_compositor(&mut self, event: winux_ipc::Event) -> Task<Message> {
+        match event {
+            winux_ipc::Event::ToggleStart => self.toggle_start(None),
+            winux_ipc::Event::Switcher { windows, selected } => {
+                if let Some(switcher) = &mut self.switcher {
+                    switcher.windows = windows;
+                    switcher.selected = selected;
+                    return Task::none();
+                }
+                let Some(bar) = self.bars.first() else { return Task::none() };
+                let switcher = Switcher::new(windows, selected, bar);
+                let (id, settings) = (switcher.id, switcher.settings(bar));
+                self.switcher = Some(switcher);
+                Task::done(Message::NewLayerShell { settings, id })
+            }
+            winux_ipc::Event::SwitcherClosed => {
+                self.switcher.take().map_or_else(Task::none, |switcher| close(switcher.id))
+            }
+        }
     }
 
     fn is_start(&self, id: Id) -> bool {
@@ -473,10 +509,11 @@ fn compositor() -> Task<Message> {
         Ok(stream) => drop(std::thread::spawn(move || {
             for event in winux_ipc::events(stream) {
                 match event {
-                    Ok(event) if sender.unbounded_send(Message::Compositor(event)).is_err() => {
-                        return;
+                    Ok(event) => {
+                        if sender.unbounded_send(Message::Compositor(event)).is_err() {
+                            return;
+                        }
                     }
-                    Ok(_) => {}
                     Err(err) => tracing::warn!("message from the compositor: {err}"),
                 }
             }

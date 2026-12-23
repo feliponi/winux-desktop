@@ -234,6 +234,7 @@ impl Winux {
         let managed = self.windows.remove(&id)?;
         tracing::info!("window closed app_id={}", managed.app_id);
         self.stack.remove(id);
+        self.remove_from_switcher(id);
         self.space.unmap_elem(&managed.window);
         self.sync_layout();
         Some(managed.window)

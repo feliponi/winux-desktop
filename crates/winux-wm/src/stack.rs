@@ -83,6 +83,11 @@ impl WindowStack {
         self.visible_mru().rev().collect()
     }
 
+    /// All windows, the latest used first. Minimized ones come after the others.
+    pub fn by_use(&self) -> Vec<WindowId> {
+        self.visible_mru().chain(self.minimized.iter().rev().copied()).collect()
+    }
+
     pub fn geometry(&self, id: WindowId) -> Option<Rect> {
         self.get(id).map(|window| self.current(window))
     }
@@ -195,6 +200,16 @@ mod tests {
         assert_eq!(stack.add(id(2), (200, 100), Some(id(1))), Rect::new(400, 300, 200, 100));
         // The cascade continues as if the dialog had not been there.
         assert_eq!(stack.add(id(3), (400, 300), None), Rect::new(32, 32, 400, 300));
+    }
+
+    #[test]
+    fn minimized_windows_are_last_by_use() {
+        let mut stack = stack(4);
+        stack.focus(id(2));
+        assert_eq!(stack.by_use(), [id(2), id(4), id(3), id(1)]);
+        stack.minimize(id(4));
+        stack.minimize(id(2));
+        assert_eq!(stack.by_use(), [id(3), id(1), id(2), id(4)]);
     }
 
     #[test]

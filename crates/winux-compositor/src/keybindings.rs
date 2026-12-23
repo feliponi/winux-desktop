@@ -25,6 +25,13 @@ pub enum Action {
     FocusNext,
     Quit,
     ToggleStart,
+    /// Choose the next window, or the previous one.
+    Switch {
+        back: bool,
+    },
+    CancelSwitch,
+    /// Keeps a key from applications.
+    Nothing,
 }
 
 /// Finds the action for a key, given as the symbol it has without modifiers.
@@ -33,7 +40,11 @@ pub enum Action {
 /// Alt+Shift for windows.
 pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
     if mods == (Mods { alt: true, ..Mods::default() }) {
-        return (key == Keysym::s).then_some(Action::ToggleStart);
+        return match key {
+            Keysym::s => Some(Action::ToggleStart),
+            Keysym::q => Some(Action::Switch { back: false }),
+            _ => None,
+        };
     }
     if mods != (Mods { alt: true, shift: true, ctrl: false, logo: false }) {
         return None;
@@ -46,6 +57,19 @@ pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
         Keysym::j => Action::FocusNext,
         Keysym::e => Action::Quit,
         _ => return None,
+    })
+}
+
+/// Like `action_for`, while the user chooses a window. It ends when Alt is released.
+pub fn switcher_action(mods: Mods, key: Keysym) -> Option<Action> {
+    Some(match key {
+        // Applications have to know about these when it is over.
+        _ if key.is_modifier_key() => return None,
+        Keysym::q | Keysym::Tab => Action::Switch { back: mods.shift },
+        Keysym::Right => Action::Switch { back: false },
+        Keysym::Left => Action::Switch { back: true },
+        Keysym::Escape => Action::CancelSwitch,
+        _ => Action::Nothing,
     })
 }
 
@@ -75,12 +99,14 @@ mod tests {
         for (key, _) in BINDINGS {
             for mods in [
                 Mods { alt: false, ..ALT_SHIFT },
-                Mods { shift: false, ..ALT_SHIFT },
                 Mods { ctrl: true, ..ALT_SHIFT },
                 Mods { logo: true, ..ALT_SHIFT },
             ] {
                 assert_eq!(action_for(mods, key), None, "{mods:?} {key:?}");
             }
+        }
+        for key in [Keysym::m, Keysym::n, Keysym::u, Keysym::j, Keysym::e] {
+            assert_eq!(action_for(Mods { shift: false, ..ALT_SHIFT }, key), None, "{key:?}");
         }
         assert_eq!(action_for(ALT_SHIFT, Keysym::z), None);
         assert_eq!(action_for(ALT_SHIFT, Keysym::s), None);
@@ -91,5 +117,13 @@ mod tests {
     fn alt_s_opens_start() {
         let alt = Mods { alt: true, ..Mods::default() };
         assert_eq!(action_for(alt, Keysym::s), Some(Action::ToggleStart));
+        assert_eq!(action_for(alt, Keysym::q), Some(Action::Switch { back: false }));
+    }
+
+    #[test]
+    fn shift_goes_back_instead_of_closing_while_switching() {
+        assert_eq!(switcher_action(ALT_SHIFT, Keysym::q), Some(Action::Switch { back: true }));
+        assert_eq!(switcher_action(ALT_SHIFT, Keysym::e), Some(Action::Nothing));
+        assert_eq!(switcher_action(ALT_SHIFT, Keysym::Shift_L), None);
     }
 }

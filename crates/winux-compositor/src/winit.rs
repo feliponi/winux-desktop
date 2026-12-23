@@ -81,6 +81,7 @@ impl Winux {
 
     /// Lets go of every key: the host does not tell us when they are released.
     pub fn host_focus_lost(&mut self) {
+        self.cancel_switch();
         let pressed = self.seat.get_keyboard().map(|keyboard| keyboard.pressed_keys());
         for key in pressed.into_iter().flatten() {
             self.on_key(key, KeyState::Released, InputTime::now());

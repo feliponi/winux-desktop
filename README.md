@@ -1,63 +1,90 @@
 # Winux Desktop
 
-A lightweight, Windows 11-inspired desktop environment for Linux, written in Rust. It is not a
-distribution: the goal is to install it next to GNOME or KDE and pick it at login.
+**A lightweight, Windows 11-inspired desktop environment for Linux, built with Rust.**
 
-**Status: proof of concept.** There is a window manager that runs inside a window of your current
-desktop. The taskbar is being written; there is no Start menu or login session yet.
-[Where the work stands](docs/STATUS.md) says how to continue. See
-[the architecture and roadmap](docs/phase-0-architecture.md) and
-[the Phase 1 results](docs/phase-1-results.md).
+Winux aims to bring a familiar, modern desktop experience to Linux without the overhead of a full desktop environment.
 
-## Build
+Designed to run alongside existing desktop environments, Winux is an independent project, not a Linux distribution.
 
-On Ubuntu 26.04, with Rust from [rustup](https://rustup.rs):
+## Project Status
 
-    sudo apt install pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev mold xwayland foot
-    cargo build --release
+<code>Early development · Proof of concept</code>
 
-The first build takes several minutes, mostly for Smithay.
+The core compositor and window management are working. The desktop shell is under active development, with the taskbar implemented and the Start menu and additional desktop features planned.
 
-## Run
+Winux currently runs as a nested Wayland session, allowing development and testing without replacing the host desktop.
 
-    cargo run --release -- --command foot
+## Technology
 
-This opens a window with the Winux session in it. Nothing outside that window is changed.
+- **Rust** — Core implementation
+- **Wayland / Smithay** — Display server and compositor
+- **Iced / wgpu** — Desktop shell and GPU rendering
+- **XWayland** — Compatibility with legacy X11 applications
 
-| Option | Meaning |
-|---|---|
-| `--command <command>` | Shell command to start, for example `foot` or `foot & firefox` |
-| `--scale <factor>` | Display scale, for example `1.5` |
-| `--no-xwayland` | Wayland applications only |
-| `--exit-after <seconds>` | Stop by itself |
+## Getting Started
 
-Set `RUST_LOG=debug` for more output.
+### Requirements
 
-## Keys
+Currently tested on Ubuntu 26.04 with Rust installed through [rustup](https://rustup.rs).
 
-| Keys | Action |
-|---|---|
-| Alt + left drag | Move the window |
-| Alt + right drag | Resize from the nearest corner |
-| Alt+Shift+M | Maximize or restore |
-| Alt+Shift+N / U | Minimize / bring back the last minimized window |
-| Alt+Shift+J | Focus the next window |
-| Alt+Shift+Q | Close the window |
-| Alt+Shift+E | Quit Winux |
+```bash
+sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
+  libegl-dev libgles-dev mold xwayland foot
+```
 
-These are temporary. The host desktop keeps the Super key for itself while Winux runs in a window.
+### Build
 
-## Develop
+```bash
+cargo build --release
+```
 
-| Command | What it does |
-|---|---|
-| `scripts/check.sh` | Formatting, lints and unit tests |
-| `scripts/smoke.sh [case...]` | Runs real applications with scripted input; needs a graphical session, `foot`, `alacritty`, `xwayland` and `python3-tk` |
-| `scripts/measure.sh <pid>...` | Memory and CPU use of running processes |
+### Run
 
-`crates/winux-wm` holds the window rules without any display code. `crates/winux-compositor` draws,
-talks to applications and applies those rules. `spikes/` holds throwaway experiments.
+```bash
+cargo run --release -- --command foot
+```
+
+This launches Winux inside a window on your existing desktop. Your current desktop configuration remains untouched.
+
+## Development
+
+Run the project checks:
+
+```bash
+scripts/check.sh
+```
+
+Run graphical session tests:
+
+```bash
+scripts/smoke.sh
+```
+
+See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup instructions, known limitations, and next steps.
+
+## Roadmap
+
+- [x] Core Wayland compositor
+- [x] Window management
+- [x] Application discovery and launching
+- [x] Initial desktop shell
+- [x] Taskbar foundation
+- [ ] Start menu
+- [ ] Window switcher
+- [ ] Multi-monitor support
+- [ ] Performance optimization and hardware validation
+- [ ] Independent desktop session and distribution packaging
+
+## Contributing
+
+Winux is an evolving open-source project. Contributions, ideas, testing, and feedback are welcome.
+
+Please check the project documentation before submitting changes.
 
 ## License
 
-GPL-3.0-or-later. Parts derive from Smithay's MIT-licensed examples; see [NOTICE](NOTICE).
+[GPL-3.0-or-later](LICENSE)
+
+---
+
+*Winux is an independent open-source project inspired by the Windows 11 user experience. It is not affiliated with or endorsed by Microsoft.*

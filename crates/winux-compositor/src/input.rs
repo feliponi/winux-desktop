@@ -159,6 +159,10 @@ impl Winux {
                 let output = self.active_display().output.name();
                 self.tell_interface(&winux_ipc::Event::ToggleStart { output });
             }
+            Action::ToggleQuickSettings => {
+                let output = self.active_display().output.name();
+                self.tell_interface(&winux_ipc::Event::ToggleQuickSettings { output });
+            }
             Action::Brightness { up } => {
                 self.tell_interface(&winux_ipc::Event::Brightness { up });
             }

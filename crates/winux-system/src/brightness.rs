@@ -30,10 +30,17 @@ pub fn default_dir() -> PathBuf {
     std::env::var_os("WINUX_BACKLIGHT").map_or("/sys/class/backlight".into(), PathBuf::from)
 }
 
+/// In percent.
+#[derive(Debug, Clone, Copy)]
+pub enum Change {
+    By(i8),
+    To(u8),
+}
+
 pub async fn follow(
     bus: &Connection,
     dir: &Path,
-    changes: &mut UnboundedReceiver<i8>,
+    changes: &mut UnboundedReceiver<Change>,
     report: impl Fn(Option<u8>),
 ) -> zbus::Result<()> {
     let changes = Mutex::new(changes);
@@ -54,10 +61,20 @@ pub async fn follow(
                 report(percent);
             }
             tokio::select! {
-                by = changes.recv() => {
-                    let Some(by) = by else { return std::future::pending().await };
+                change = changes.recv() => {
+                    let Some(mut change) = change else { return std::future::pending().await };
+                    let mut wanted = level;
+                    // Moving a slider makes many changes, and only the last one counts.
+                    loop {
+                        wanted = match change {
+                            Change::By(by) => screen.step(wanted, by),
+                            Change::To(percent) => screen.at(percent),
+                        };
+                        let Ok(next) = changes.try_recv() else { break };
+                        change = next;
+                    }
                     let name = screen.dir.file_name().unwrap_or_default().to_string_lossy();
-                    session.set_brightness("backlight", &name, screen.step(level, by)).await?;
+                    session.set_brightness("backlight", &name, wanted).await?;
                 }
                 () = outside.next() => {}
             }
@@ -100,6 +117,12 @@ impl Screen {
 
     fn percent(&self, level: u32) -> u8 {
         (f64::from(level) * 100.0 / f64::from(self.max)).round().clamp(0.0, 100.0) as u8
+    }
+
+    /// Never zero, which turns many screens off.
+    fn at(&self, percent: u8) -> u32 {
+        let level = f64::from(percent) / 100.0 * f64::from(self.max);
+        (level.round() as u32).clamp(1, self.max)
     }
 
     /// The level some percent above or below. It always moves, as some screens have few levels, but
@@ -206,13 +229,19 @@ mod tests {
             let path = "/org/freedesktop/login1/session/auto";
             let _logind = bus.serve("org.freedesktop.login1", path, Logind(dir.clone())).await;
             states.expect(Some(50)).await;
-            send.send(5).unwrap();
+            send.send(Change::By(5)).unwrap();
             states.expect(Some(55)).await;
             // Keys pressed quickly add up.
             for _ in 0..3 {
-                send.send(-10).unwrap();
+                send.send(Change::By(-10)).unwrap();
             }
             states.expect(Some(25)).await;
+            for percent in [30, 60, 80] {
+                send.send(Change::To(percent)).unwrap();
+            }
+            states.expect(Some(80)).await;
+            send.send(Change::To(0)).unwrap();
+            states.expect(Some(1)).await;
         })
         .await;
         assert_eq!(number(&dir.join("a_raw/brightness")).unwrap(), 5);

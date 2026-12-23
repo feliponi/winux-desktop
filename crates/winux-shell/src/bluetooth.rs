@@ -39,14 +39,17 @@ impl BluetoothView {
         }
     }
 
-    pub fn view(&self, bar: Id, open: bool) -> Element<'_, Message> {
+    pub fn symbol(&self) -> &image::Handle {
         let in_use = self.bluetooth.devices.iter().any(|device| device.link == Link::Connected);
-        let symbol = match (self.bluetooth.enabled, in_use) {
+        match (self.bluetooth.enabled, in_use) {
             (false, _) => &self.off,
             (true, false) => &self.on,
             (true, true) => &self.connected,
-        };
-        status::button(symbol, open).on_press(Message::BluetoothMenu(bar)).into()
+        }
+    }
+
+    pub fn view(&self, bar: Id, open: bool) -> Element<'_, Message> {
+        status::button(self.symbol(), open).on_press(Message::BluetoothMenu(bar)).into()
     }
 
     pub fn menu_height(&self) -> f32 {

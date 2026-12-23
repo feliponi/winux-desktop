@@ -62,10 +62,21 @@ impl Shell {
     /// Width of the clock and what is beside it.
     fn status_width(&self) -> f32 {
         let battery = if self.battery.is_some() { status::BATTERY } else { 0.0 };
+        let buttons = self.status_buttons().iter().filter(|&&shown| shown).count();
+        CLOCK + battery + buttons as f32 * status::BUTTON
+    }
+
+    /// Which of these are shown, from the left: quick settings, Bluetooth, network, sound.
+    fn status_buttons(&self) -> [bool; 4] {
         let sound = self.sound.as_ref().and_then(|view| view.sound.chosen(Kind::Output));
-        let buttons = [sound.is_some(), self.network.is_some(), self.bluetooth.is_some()];
-        let buttons = buttons.map(u8::from).iter().sum::<u8>();
-        CLOCK + battery + f32::from(buttons) * status::BUTTON
+        let (bluetooth, network) = (self.bluetooth.is_some(), self.network.is_some());
+        [self.has_quick(), bluetooth, network, sound.is_some()]
+    }
+
+    /// Where one of them is.
+    fn status_left(&self, bar: &Bar, index: usize) -> f32 {
+        let before = self.status_buttons()[..index].iter().filter(|&&shown| shown).count();
+        (bar.width - self.status_width() + before as f32 * status::BUTTON).max(0.0)
     }
 
     pub fn view_bar(&self, bar: &Bar) -> Element<'_, Message> {
@@ -108,8 +119,12 @@ impl Shell {
             let open = self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
             network.view(bar.id, open)
         });
+        let quick = self.has_quick().then(|| {
+            let open = self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
+            status::button(&self.symbols.panel, open).on_press(Message::QuickMenu(bar.id))
+        });
         let status = row![]
-            .push(row![].push(bluetooth).push(network).push(sound))
+            .push(row![].push(quick).push(bluetooth).push(network).push(sound))
             .push(self.battery.as_ref().map(BatteryView::view))
             .push(clock)
             .spacing(12)
@@ -159,15 +174,11 @@ impl Shell {
             }
             Menu::Sound => {
                 let height = self.sound.as_ref().map_or(0.0, SoundView::menu_height);
-                let others = [self.network.is_some(), self.bluetooth.is_some()];
-                let others = f32::from(others.map(u8::from).iter().sum::<u8>());
-                let left = bar.width - self.status_width() + others * status::BUTTON;
-                (status::MENU, height, left.max(0.0), status::BUTTON)
+                (status::MENU, height, self.status_left(bar, 3), status::BUTTON)
             }
             Menu::Bluetooth => {
                 let height = self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height);
-                let left = (bar.width - self.status_width()).max(0.0);
-                (status::MENU, height, left, status::BUTTON)
+                (status::MENU, height, self.status_left(bar, 1), status::BUTTON)
             }
         };
         IcedNewPopupSettings::new(

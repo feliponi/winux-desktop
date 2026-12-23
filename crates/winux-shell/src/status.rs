@@ -15,7 +15,7 @@ use crate::{app::Message, icons, style, taskbar::entry};
 
 /// Space that the battery takes in the taskbar.
 pub const BATTERY: f32 = 70.0;
-/// Space for the loudspeaker, the network and Bluetooth each.
+/// Space for the loudspeaker, the network, Bluetooth and the quick settings each.
 pub const BUTTON: f32 = 38.0;
 /// Width of the menus for sound and Bluetooth.
 pub const MENU: f32 = 320.0;
@@ -84,7 +84,7 @@ impl SoundView {
         }
     }
 
-    fn symbol(&self, kind: Kind, device: &Device) -> image::Handle {
+    pub fn symbol(&self, kind: Kind, device: &Device) -> image::Handle {
         let index = match (kind, device.muted, device.percent) {
             (_, true, _) => 0,
             (Kind::Input, ..) => 1,
@@ -141,27 +141,26 @@ impl SoundView {
             .into()
     }
 
+    /// A button to mute the device in use, and its volume.
+    pub fn view_level(&self, kind: Kind) -> Option<Element<'_, Message>> {
+        let device = self.sound.chosen(kind)?;
+        let symbol = image(self.symbol(kind, device)).width(22).height(22);
+        let mute = widget::button(container(symbol).center(Length::Fill))
+            .padding(0)
+            .width(36)
+            .height(36)
+            .style(style::flat(false))
+            .on_press(Message::Sound(Request::ToggleMute(kind)));
+        let level = slider(0..=100, device.percent.min(100), move |percent| {
+            Message::Sound(Request::SetVolume(kind, percent))
+        })
+        .style(style::level);
+        let row = row![mute, level, text(device.percent.to_string()).size(13).width(28)];
+        Some(row.spacing(8).align_y(Alignment::Center).into())
+    }
+
     fn view_kind(&self, kind: Kind) -> Element<'_, Message> {
-        let level: Element<'_, Message> = match self.sound.chosen(kind) {
-            Some(device) => {
-                let symbol = image(self.symbol(kind, device)).width(22).height(22);
-                let mute = widget::button(container(symbol).center(Length::Fill))
-                    .padding(0)
-                    .width(36)
-                    .height(36)
-                    .style(style::flat(false))
-                    .on_press(Message::Sound(Request::ToggleMute(kind)));
-                let level = slider(0..=100, device.percent.min(100), move |percent| {
-                    Message::Sound(Request::SetVolume(kind, percent))
-                })
-                .style(style::level);
-                row![mute, level, text(device.percent.to_string()).size(13).width(28)]
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into()
-            }
-            None => space().into(),
-        };
+        let level = self.view_level(kind).unwrap_or_else(|| space().into());
         let devices = self.sound.devices(kind).iter().map(|device| {
             let choose = Message::Sound(Request::Choose(kind, device.name.clone()));
             entry(device.label.clone(), choose, device.chosen)

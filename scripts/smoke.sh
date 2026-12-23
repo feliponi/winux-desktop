@@ -421,6 +421,33 @@ $(click 6000 '1129 578')
     [ "$states" = "true Connected false None false None false false None false None false None false" ] || { echo "Bluetooth: $states"; return 1; }
 }
 
+# The quick settings, opened with the keyboard and then with the mouse.
+case_quick() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"3000 key alt+a
+3700 screenshot target/smoke/case_quick.ppm
+3800 key esc
+4200 screenshot target/smoke/case_quick_closed.ppm
+4300 state
+$(click 4400 '983 776')
+$(click 5000 '1000 538')
+$(click 5200 '1160 538')
+$(click 5400 '1000 602')
+$(click 5600 '1155 704')
+6200 screenshot target/smoke/case_quick_mouse.ppm
+$(click 6300 '983 776')
+6900 screenshot target/smoke/case_quick_again.ppm
+$(click 7000 '983 776')
+$(click 7700 '1080 538')
+8400 screenshot target/smoke/case_quick_network.ppm")" || return 1
+    local change; for change in 'Network.*enabled: false' 'Bluetooth\(.*enabled: false' '"microphone".*muted: true' 'Brightness\(Some\(7[0-9]\)\)'; do
+        grep -qE "system .*$change" "$1" || { echo "missing in log: $change"; return 1; }
+    done
+    [ "$(pixel target/smoke/case_quick_again.ppm 1100 640)" != eef2f8 ] || { echo "the symbol does not close it"; return 1; }
+    [ "$(pixel target/smoke/case_quick_network.ppm 1100 400)" = eef2f8 ] || { echo "no network panel"; return 1; }
+    layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
+}
+
 # run-shell.sh must not enter a later session whose socket has the same name.
 case_restart_other_session() {
     local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'

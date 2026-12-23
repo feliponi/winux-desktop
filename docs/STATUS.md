@@ -22,7 +22,7 @@ Last worked on: 2026-12-23, in Phase 3, on branch `phase-3-system`. Finished ste
 
 ### Session tests
 
-All 62 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 63 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -34,7 +34,7 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
 Next: the open points on the MacBook, listed in [the Phase 2 results](phase-2-results.md). Then Phase 3,
-step 6.
+step 7.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
@@ -50,8 +50,9 @@ Phase 1b and needs a plan of its own.
 | 3. Sound: loudspeaker with a menu for volume, mute and devices; wheel and keys | Done with a test server |
 | 4. Network: symbol and a panel to choose, connect with a password, turn off | Done with a fake service; to be checked on the MacBook |
 | 5. Bluetooth: symbol and a menu to connect paired devices, turn off | Done with a fake service; to be checked on the MacBook |
-| 6. Quick settings | Next |
-| 7. Notifications, 8. `winux-settings`, 9. Closing | Not started |
+| 6. Quick settings: a panel with switches, volume and brightness, by its symbol or Alt+A | Done with fake services |
+| 7. Notifications | Next |
+| 8. `winux-settings`, 9. Closing | Not started |
 
 Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling

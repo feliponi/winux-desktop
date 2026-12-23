@@ -132,13 +132,16 @@ impl NetworkView {
     }
 
     pub fn view(&self, bar: Id, open: bool) -> Element<'_, Message> {
-        let symbol = match (&self.network, self.network.current()) {
-            (Network { wired: true, .. }, _) => &self.cable,
-            (_, Some(WifiNetwork { link: Link::Connected, strength, .. })) => self.wave(*strength),
-            (_, Some(_)) => &self.waves[0],
-            _ => &self.off,
-        };
+        let symbol = if self.network.wired { &self.cable } else { self.wifi_symbol() };
         status::button(symbol, open).on_press(Message::NetworkMenu(bar)).into()
+    }
+
+    pub fn wifi_symbol(&self) -> &image::Handle {
+        match self.network.current() {
+            Some(WifiNetwork { link: Link::Connected, strength, .. }) => self.wave(*strength),
+            Some(_) => &self.waves[0],
+            None => &self.off,
+        }
     }
 
     fn wave(&self, strength: u8) -> &image::Handle {

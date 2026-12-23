@@ -34,7 +34,7 @@ pub enum Update {
 
 /// For changing things. Requests to what is not there have no effect.
 pub struct System {
-    brightness: UnboundedSender<i8>,
+    brightness: UnboundedSender<brightness::Change>,
     sound: sound::Requests,
     network: UnboundedSender<network::Request>,
     bluetooth: UnboundedSender<bluetooth::Request>,
@@ -43,7 +43,11 @@ pub struct System {
 impl System {
     /// Makes the built-in screen brighter or darker by some percent.
     pub fn change_brightness(&self, by: i8) {
-        let _ = self.brightness.send(by);
+        let _ = self.brightness.send(brightness::Change::By(by));
+    }
+
+    pub fn set_brightness(&self, percent: u8) {
+        let _ = self.brightness.send(brightness::Change::To(percent));
     }
 
     pub fn bluetooth(&self, request: bluetooth::Request) {

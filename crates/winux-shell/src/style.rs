@@ -9,6 +9,8 @@ pub const TEXT: Color = Color::from_rgb8(0x1b, 0x1b, 0x1b);
 pub const ACCENT: Color = Color::from_rgb8(0x0a, 0x5f, 0xb4);
 pub const FAINT: Color = Color::from_rgb8(0x8a, 0x8a, 0x8a);
 const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
+/// The accent, thinned enough to write on.
+const LIGHT: Color = Color::from_rgb8(0xcf, 0xe2, 0xf5);
 const LINE: Color = Color::from_rgb8(0xcf, 0xd5, 0xde);
 
 pub fn bar(_: &iced::Theme) -> container::Style {
@@ -83,6 +85,31 @@ pub fn switch(_: &iced::Theme, status: toggler::Status) -> toggler::Style {
         text_color: None,
         border_radius: None,
         padding_ratio: 0.2,
+    }
+}
+
+/// Something that is on or off.
+pub fn tile(on: bool) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(if on { LIGHT } else { Color::WHITE })),
+        text_color: Some(TEXT),
+        border: Border { color: if on { ACCENT } else { LINE }, width: 1.0, radius: 6.0.into() },
+        ..container::Style::default()
+    }
+}
+
+/// A button on something that has a shape already.
+pub fn bare(_: &iced::Theme, status: button::Status) -> button::Style {
+    let shade = match status {
+        button::Status::Active | button::Status::Disabled => 0.0,
+        button::Status::Hovered => 0.05,
+        button::Status::Pressed => 0.12,
+    };
+    button::Style {
+        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, shade))),
+        text_color: TEXT,
+        border: Border { radius: 6.0.into(), ..Border::default() },
+        ..button::Style::default()
     }
 }
 

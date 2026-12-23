@@ -32,6 +32,7 @@ use crate::{
     bluetooth::BluetoothView,
     layout::BAR,
     network::{NetworkMenu, NetworkView},
+    quick::{QuickMenu, Symbols},
     recent,
     start::{self, Start},
     status::{BatteryView, SoundView},
@@ -59,6 +60,9 @@ pub struct Shell {
     system: System,
     pub battery: Option<BatteryView>,
     pub sound: Option<SoundView>,
+    pub brightness: Option<u8>,
+    pub symbols: Symbols,
+    pub quick_menu: Option<QuickMenu>,
     pub bluetooth: Option<BluetoothView>,
     pub network: Option<NetworkView>,
     pub network_menu: Option<NetworkMenu>,
@@ -93,6 +97,10 @@ pub enum Message {
     Tick,
     System(Update),
     Sound(Request),
+    /// The slider for the screen was moved.
+    Brightness(u8),
+    /// The symbol of the quick settings in this taskbar was clicked.
+    QuickMenu(Id),
     Bluetooth(bluetooth::Request),
     /// The Bluetooth symbol in this taskbar was clicked.
     BluetoothMenu(Id),
@@ -152,6 +160,9 @@ impl Shell {
             system,
             battery: None,
             sound: None,
+            brightness: None,
+            symbols: Symbols::new(),
+            quick_menu: None,
             bluetooth: None,
             network: None,
             network_menu: None,
@@ -176,7 +187,7 @@ impl Shell {
         Subscription::batch([
             self.screens.listen().map(Message::Screen),
             window::events().map(|(id, event)| Message::Surface(id, event)),
-            if self.start.is_some() || self.network_menu.is_some() {
+            if self.start.is_some() || self.network_menu.is_some() || self.quick_menu.is_some() {
                 iced::event::listen_with(menu_input)
             } else {
                 Subscription::none()
@@ -233,14 +244,19 @@ impl Shell {
                 tracing::debug!("system {update:?}");
                 match update {
                     Update::Battery(battery) => self.battery = battery.map(BatteryView::new),
-                    // Shown in the quick settings, which do not exist yet.
-                    Update::Brightness(_) => {}
+                    Update::Brightness(percent) => self.brightness = percent,
                     Update::Sound(sound) => return self.on_sound(sound),
                     Update::Network(network) => return self.on_network(network),
                     Update::Bluetooth(bluetooth) => return self.on_bluetooth(bluetooth),
                 }
             }
             Message::Sound(request) => self.system.sound(request),
+            Message::Brightness(percent) => {
+                // Do not wait for the answer, or the slider would jump back while it is moved.
+                self.brightness = Some(percent);
+                self.system.set_brightness(percent);
+            }
+            Message::QuickMenu(bar) => return self.toggle_quick(bar),
             Message::Bluetooth(request) => self.system.bluetooth(request),
             Message::BluetoothMenu(bar) => return self.open_popup(bar, Menu::Bluetooth),
             Message::Network(request) => self.system.network(request),
@@ -288,6 +304,7 @@ impl Shell {
             }
             Message::Key(id, key) if self.is_start(id) => return self.on_start_key(key),
             Message::Key(id, Named::Escape) if self.is_network(id) => return self.close_network(),
+            Message::Key(id, Named::Escape) if self.is_quick(id) => return self.close_quick(),
             // A click beside the search field takes the keyboard from it.
             Message::Clicked(id) if self.is_start(id) => return operation::focus(start::SEARCH),
             Message::Scrolled(offset) => {
@@ -332,6 +349,8 @@ impl Shell {
         } else if let Some(menu) = self.network_menu.as_ref().filter(|menu| menu.id == id) {
             let view = self.network.as_ref().map(|view| view.view_menu(menu));
             view.unwrap_or_else(|| iced::widget::space().into())
+        } else if let Some(menu) = self.quick_menu.as_ref().filter(|menu| menu.id == id) {
+            self.view_quick(menu)
         } else if let Some(switcher) = self.switcher.as_ref().filter(|it| it.id == id) {
             self.view_switcher(switcher)
         } else if let Some(bar) = self.bars.iter().find(|bar| bar.id == id) {
@@ -394,6 +413,9 @@ impl Shell {
                 if self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
                     tasks.push(self.close_network());
                 }
+                if self.quick_menu.as_ref().is_some_and(|menu| menu.bar == bar) {
+                    tasks.push(self.close_quick());
+                }
                 if let Some(switcher) = self.switcher.take_if(|switcher| switcher.bar == bar) {
                     tasks.push(close(switcher.id));
                 }
@@ -414,6 +436,8 @@ impl Shell {
             window::Event::Closed if self.is_start(id) => self.start = None,
             window::Event::Unfocused if self.is_network(id) => return self.close_network(),
             window::Event::Closed if self.is_network(id) => self.network_menu = None,
+            window::Event::Unfocused if self.is_quick(id) => return self.close_quick(),
+            window::Event::Closed if self.is_quick(id) => self.quick_menu = None,
             window::Event::Opened { size, .. } | window::Event::Resized(size) => {
                 if let Some(bar) = self.bars.iter_mut().find(|bar| bar.id == id) {
                     bar.width = size.width;
@@ -433,6 +457,7 @@ impl Shell {
             || self.popup.as_ref().is_some_and(|popup| popup.id == id)
             || self.is_start(id)
             || self.is_network(id)
+            || self.is_quick(id)
             || self.switcher.as_ref().is_some_and(|switcher| switcher.id == id)
     }
 
@@ -441,6 +466,10 @@ impl Shell {
             winux_ipc::Event::ToggleStart { output } => {
                 let bar = self.bar_on(&output).map(|bar| bar.id);
                 self.toggle_start(bar)
+            }
+            winux_ipc::Event::ToggleQuickSettings { output } => {
+                let bar = self.bar_on(&output).map(|bar| bar.id);
+                bar.map_or_else(Task::none, |bar| self.toggle_quick(bar))
             }
             winux_ipc::Event::Switcher { windows, selected, output } => {
                 if let Some(switcher) = &mut self.switcher {
@@ -488,7 +517,7 @@ impl Shell {
         if self.start.is_some() {
             return self.close_start();
         }
-        let close = Task::batch([self.close_popup(), self.close_network()]);
+        let close = self.close_menus();
         let bar = self.bars.iter().find(|other| bar.is_none_or(|bar| bar == other.id));
         let Some(bar) = bar else { return close };
         let start = Start::new(bar);
@@ -621,8 +650,33 @@ impl Shell {
         self.network_menu.take().map_or_else(Task::none, |menu| close(menu.id))
     }
 
+    fn is_quick(&self, id: Id) -> bool {
+        self.quick_menu.as_ref().is_some_and(|menu| menu.id == id)
+    }
+
+    fn toggle_quick(&mut self, bar: Id) -> Task<Message> {
+        let was_open = self.quick_menu.is_some();
+        let close = self.close_menus();
+        let bar = self.bars.iter().find(|other| other.id == bar);
+        let (false, true, Some(bar)) = (was_open, self.has_quick(), bar) else { return close };
+        let menu = QuickMenu { id: Id::unique(), bar: bar.id };
+        let (id, settings) = (menu.id, self.quick_settings(bar));
+        self.quick_menu = Some(menu);
+        tracing::debug!("quick settings opened");
+        close.chain(Task::done(Message::NewLayerShell { settings, id }))
+    }
+
+    fn close_quick(&mut self) -> Task<Message> {
+        self.quick_menu.take().map_or_else(Task::none, |menu| close(menu.id))
+    }
+
     fn close_menus(&mut self) -> Task<Message> {
-        Task::batch([self.close_popup(), self.close_start(), self.close_network()])
+        Task::batch([
+            self.close_popup(),
+            self.close_start(),
+            self.close_network(),
+            self.close_quick(),
+        ])
     }
 
     fn on_sound(&mut self, sound: Option<Sound>) -> Task<Message> {

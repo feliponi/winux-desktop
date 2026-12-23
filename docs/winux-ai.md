@@ -75,9 +75,9 @@ and interrupting with a notice.
 
 | State | How it is recognized | The assistant |
 |---|---|---|
-| **In use** | Input within the last minutes, or a program that asks to stay awake, such as a video or a call | Does nothing by itself. No model is loaded. Events are only noted down by plain code |
+| **In use** | Input within the last 5 minutes, or a program that asks to stay awake, such as a video or a call | Does nothing by itself. No model is loaded. Events are only noted down by plain code |
 | **Asked** | The user opens the Companion or answers its offer | Works on that request only, also while the computer is in use, and stops when it is done |
-| **Not in use** | No input for a set time, and no program that asks to stay awake | May do background work, within the limits below |
+| **Not in use** | No input for 5 minutes, and no program that asks to stay awake | May do background work, within the limits below |
 | **Off** | A switch in the settings and quick settings | Nothing, in any state |
 
 - **Coming back ends background work at once.** The first key, movement or touch stops the current action and the computing; the model
@@ -87,9 +87,9 @@ and interrupting with a notice.
 - The runtime decides this with plain code, and the Policy Engine checks it again before each action. The model has no say, and
   cannot ask for an exception.
 - Not at rest are also: running on battery, a hot computer, a locked or sleeping session. Then there is no background work.
-- **Proposed, still to be decided:** the time without input (5 minutes), and what background work may do. Nobody is watching then, so
-  the proposal is to only read and prepare: summaries, suggestions, an index of files. Changing windows, files or settings needs a request or an
-  approval given beforehand for exactly that. What was done while the user was away is listed when they return.
+- **Background work only reads and prepares:** summaries, suggestions, an index of files. Nobody is watching then, so changing
+  windows, files or settings needs a request, or an approval given beforehand for exactly that. What was done while the user was
+  away is listed when they return. Decided by the user on 2026-12-23, as were the 5 minutes.
 
 The compositor sees all input and can report idleness without telling what was typed. The usual protocols for it are
 `ext-idle-notify` and `idle-inhibit`. Smithay has both; Winux does not offer them yet. Lock and
@@ -335,8 +335,7 @@ programs. X11 programs can watch and control one another, which Winux cannot pre
 | 11 | What is kept | Nothing after the session, until stage 10; the record of actions stays local | |
 | 12 | Different formats of models | One adapter per family that keeps the parts of an answer apart | A second model |
 | 13 | Keeping the desktop smooth | Low priority, limits on memory and threads (cgroup) | Frame times during inference |
-| 14 | When the computer counts as unused, and what may be done then | 5 minutes; only read and prepare | Use in daily life |
-| 15 | Specialists as processes | Modules first | A case where isolation is needed |
+| 14 | Specialists as processes | Modules first | A case where isolation is needed |
 
 ## 9. Stages
 

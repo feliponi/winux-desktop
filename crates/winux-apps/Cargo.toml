@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+winux-ipc = { path = "../winux-ipc" }
 freedesktop-icons = "0.4"
 tracing = "0.1"
 unicode-normalization = "0.1"

@@ -22,9 +22,9 @@ are merged into `main`. **Next: the checks on the MacBook**, see below. The plan
 
 ### Session tests
 
-All 68 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
-`case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
-the MacBook again.**
+All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
+passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
+once the computer is too slow for their timing. `case_snap_bus` was added since.
 
 The shell learned of open windows late because the wallpaper was drawn on the thread that receives
 Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
@@ -82,7 +82,9 @@ Programs in Winux get a D-Bus session bus of their own (`dbus-daemon`), because 
 receives the notifications on the bus of the user. A gain is that programs which run only once, such as
 Nautilus, no longer open their windows in the host. What only exists on the other bus is missing: on the
 MacBook, check that browsers still know their saved passwords (GNOME keyring), that file dialogs open
-without delay (portals), and that Nautilus opens inside Winux. Without `dbus-daemon` or `setpriv`, programs
+without delay (portals), and that Nautilus opens inside Winux. Snaps such as Firefox do not start
+without the bus of the user, so they get that one if they are opened from the taskbar or Start; in a
+terminal they fail. Without `dbus-daemon` or `setpriv`, programs
 use the bus of the host, and its desktop shows the notifications. Do not disturb and the list of
 notifications are forgotten when the interface ends. What notifications say is never logged.
 

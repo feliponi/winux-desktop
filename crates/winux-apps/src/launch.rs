@@ -1,4 +1,5 @@
 use std::{
+    ffi::OsString,
     io,
     os::unix::process::CommandExt,
     process::{Command, Stdio},
@@ -35,7 +36,21 @@ pub fn launch(app: &App, token: Option<&str>) -> io::Result<()> {
 }
 
 fn spawn(app: &App, command: &[String], token: Option<&str>) -> io::Result<()> {
-    let [program, args @ ..] = command else { return Err(io::ErrorKind::InvalidInput.into()) };
+    let host_bus = std::env::var_os(winux_ipc::HOST_BUS);
+    let mut child =
+        prepare(app, command, token, host_bus).ok_or(io::ErrorKind::InvalidInput)?.spawn()?;
+    // Collect the exit status so that finished programs do not remain as zombies.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+fn prepare(
+    app: &App,
+    command: &[String],
+    token: Option<&str>,
+    host_bus: Option<OsString>,
+) -> Option<Command> {
+    let [program, args @ ..] = command else { return None };
     let mut process = Command::new(program);
     process.args(args).stdin(Stdio::null()).env("XDG_CURRENT_DESKTOP", DESKTOP_NAME);
     for name in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
@@ -49,8 +64,29 @@ fn spawn(app: &App, command: &[String], token: Option<&str>) -> io::Result<()> {
     if let Some(dir) = &app.working_dir {
         process.current_dir(dir);
     }
-    let mut child = process.spawn()?;
-    // Collect the exit status so that finished programs do not remain as zombies.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    // Snaps only start if they can reach systemd, which is on the bus of the user.
+    if let Some(bus) = host_bus.filter(|_| app.snap) {
+        process.env("DBUS_SESSION_BUS_ADDRESS", bus);
+    }
+    Some(process)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_snaps_get_the_bus_of_the_host() {
+        let bus = |snap, host: Option<&str>| {
+            let app = App { snap, ..App::default() };
+            let process = prepare(&app, &["test".into()], None, host.map(Into::into)).unwrap();
+            let mut variables = process.get_envs();
+            variables
+                .find(|(name, _)| *name == "DBUS_SESSION_BUS_ADDRESS")
+                .and_then(|(_, value)| Some(value?.to_string_lossy().into_owned()))
+        };
+        assert_eq!(bus(true, Some("unix:path=/host")).as_deref(), Some("unix:path=/host"));
+        assert_eq!(bus(false, Some("unix:path=/host")), None);
+        assert_eq!(bus(true, None), None);
+    }
 }

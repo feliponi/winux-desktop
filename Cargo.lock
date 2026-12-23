@@ -4811,6 +4811,7 @@ dependencies = [
  "freedesktop-icons",
  "tracing",
  "unicode-normalization",
+ "winux-ipc",
 ]
 
 [[package]]

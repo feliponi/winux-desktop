@@ -88,6 +88,24 @@ case_taskbar_launch() {
     layout "$1" 1 && expect "the new window in front" '[ $focused = false ]'
 }
 
+# Snaps need the bus of the host to start. Other programs must not get it.
+# foot is not pinned, so three programs are in the row, which begins further left.
+case_snap_bus() {
+    local dir=${1%.log}.data name key; mkdir -p "$dir/applications"; rm -f "$dir"/*.bus
+    for name in plain snapped; do
+        [ $name = snapped ] && key=X-SnapInstanceName=snapped || key=
+        printf '[Desktop Entry]\nType=Application\nName=%s\nExec=sh -c "echo \\\\$DBUS_SESSION_BUS_ADDRESS >%s"\n%s\n' \
+            $name "$dir/$name.bus" "$key" >"$dir/applications/$name.desktop"
+    done
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/host run "$1" --command "XDG_DATA_HOME=$dir $(shell_with "$1" 'taskbar.pinned = ["plain", "snapped"]') & exec foot" \
+        --input-script "$(script "$1" \
+"$(click 2000 '618 776')
+$(click 2600 '662 776')
+3300 state")" || return 1
+    [ "$(cat "$dir/snapped.bus")" = unix:path=/host ] || { echo "the snap got: $(cat "$dir/snapped.bus")"; return 1; }
+    grep -q . "$dir/plain.bus" && ! grep -q /host "$dir/plain.bus" || { echo "the other program got: $(cat "$dir/plain.bus")"; return 1; }
+}
+
 case_taskbar_click() {
     run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
 "$(click 2000 '640 776')

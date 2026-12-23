@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 /// Environment variable with the path of the socket, for programs started by the compositor.
 pub const SOCKET: &str = "WINUX_SOCKET";
 
+/// Environment variable with the session bus of the host, if programs here have one of their own.
+pub const HOST_BUS: &str = "WINUX_HOST_BUS";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "kebab-case")]
 pub enum Event {

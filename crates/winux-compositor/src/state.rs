@@ -230,8 +230,12 @@ impl Winux {
             Some(ipc) => command.env(winux_ipc::SOCKET, ipc.path()),
             None => command.env_remove(winux_ipc::SOCKET),
         };
+        command.env_remove(winux_ipc::HOST_BUS);
         if let Some(bus) = &self.session_bus {
             command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+            if let Some(host) = std::env::var_os("DBUS_SESSION_BUS_ADDRESS") {
+                command.env(winux_ipc::HOST_BUS, host);
+            }
         }
     }
 

@@ -45,7 +45,7 @@ Nested set: `rustup pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgle
 | iced_exwlshell | 0.21.4, targets Iced 0.14; layer-shell, popups, session lock | Use it; it succeeds `iced_layershell` in the same repository |
 | xwayland-satellite | 0.8.3, standalone rootless Xwayland bridge | Fallback only |
 | zbus | 6.8.0, MSRV 1.89 | Use for all D-Bus work |
-| pipewire (crate) | 0.10.1 | Phase 3; needs PipeWire headers |
+| pipewire (crate) | 0.10.1 | Not used: sound goes through the PulseAudio protocol, which PipeWire also speaks |
 | bluer | 0.17.4 | Not needed; call BlueZ through zbus |
 
 **Why Smithay from git.** niri and cosmic-comp both pin git commits rather than a release. The
@@ -100,7 +100,7 @@ crates/
   winux-wm/            pure logic: layout, snapping, focus order; no Smithay types
   winux-config/        typed TOML configuration, live reload
   winux-ipc/           compositor/shell message types
-  winux-system/        D-Bus and PipeWire services (Phase 3)
+  winux-system/        D-Bus services and sound (Phase 3)
   winux-apps/          .desktop files, icons, search, launching
 ```
 

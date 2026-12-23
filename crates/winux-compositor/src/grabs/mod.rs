@@ -3,6 +3,8 @@
 mod move_grab;
 mod resize_grab;
 
+pub use resize_grab::resize_icon;
+
 /// Implements the parts of `PointerGrab` that window drags pass through unchanged.
 macro_rules! forward_other_events {
     () => {

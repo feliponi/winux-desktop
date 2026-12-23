@@ -14,15 +14,17 @@ use smithay::{
         shell::xdg::{SurfaceCachedState, ToplevelState},
     },
 };
-use winux_wm::{Edges, Rect, Screen, WindowId};
+use winux_wm::{Edges, Rect, Screen, TITLE_BAR, WindowId};
 
 use crate::{
     focus::KeyboardFocus,
     handlers::{
         compositor::has_buffer,
+        decoration::{wants_title_bar, will_have_title_bar},
         xdg_shell::{app_id, title},
     },
     state::Winux,
+    title_bar::TitleBar,
     xwayland,
 };
 
@@ -50,17 +52,26 @@ impl Unmapped {
 
     /// Passes on a request made before the window is shown, so its first frame has the right size.
     fn configure(&self, screen: Screen) {
+        self.update_size(screen);
+        if let Some(toplevel) =
+            self.window.toplevel().filter(|toplevel| toplevel.is_initial_configure_sent())
+        {
+            toplevel.send_configure();
+        }
+    }
+
+    /// Does not tell the application yet.
+    pub fn update_size(&self, screen: Screen) {
         if let Some(toplevel) = self.window.toplevel() {
+            let bar = !self.fullscreen && will_have_title_bar(toplevel);
             toplevel.with_pending_state(|state| {
                 set_state(state, xdg_toplevel::State::Maximized, self.maximize);
                 set_state(state, xdg_toplevel::State::Fullscreen, self.fullscreen);
                 let area = if self.fullscreen { screen.full } else { screen.work_area };
                 let fixed = self.maximize || self.fullscreen;
-                state.size = fixed.then(|| (area.w, area.h).into());
+                let height = area.h - if bar { TITLE_BAR } else { 0 };
+                state.size = fixed.then(|| (area.w, height.max(1)).into());
             });
-            if toplevel.is_initial_configure_sent() {
-                toplevel.send_configure();
-            }
         }
     }
 }
@@ -77,6 +88,7 @@ pub struct Managed {
     pub window: Window,
     /// Kept here because the toplevel forgets it when the application hides its window.
     pub app_id: String,
+    pub title_bar: TitleBar,
     /// Size we asked for when not maximized; `None` lets the application choose.
     size_request: Option<(i32, i32)>,
     /// Edges being dragged and the geometry at the start. Kept after the drag until the
@@ -129,6 +141,13 @@ impl Managed {
         ((min.w, min.h), (unlimited(max.w), unlimited(max.h)))
     }
 
+    /// Whether the application only accepts a single size.
+    pub fn has_one_size(&self) -> bool {
+        let (min, max) = self.size_limits();
+        min == max
+    }
+
+    /// `rect` is the place for the application, without our title bar.
     fn configure(&self, rect: Rect, maximized: bool, fullscreen: bool, activated: bool) {
         self.window.set_activated(activated);
         if let Some(surface) = self.window.x11_surface() {
@@ -182,7 +201,10 @@ impl Winux {
     }
 
     pub fn window_under(&self, location: Point<f64, Logical>) -> Option<WindowId> {
-        let (window, _) = self.space.element_under(location)?;
+        self.window_at(location)?.0
+    }
+
+    pub fn id_of(&self, window: &Window) -> Option<WindowId> {
         self.windows.iter().find(|(_, managed)| managed.window == *window).map(|(&id, _)| id)
     }
 
@@ -209,9 +231,16 @@ impl Winux {
             window.geometry().size.into()
         };
         let parent = self.parent_of(&window);
-        self.stack.add(id, size, parent);
+        self.stack.add(id, size, parent, wants_title_bar(&window));
         self.clicked_layer = None;
-        let managed = Managed { window, app_id, size_request: None, resize: None, resizing: false };
+        let managed = Managed {
+            window,
+            app_id,
+            title_bar: TitleBar::default(),
+            size_request: None,
+            resize: None,
+            resizing: false,
+        };
         self.windows.insert(id, managed);
         if maximize {
             self.toggle_maximize(id);
@@ -269,7 +298,7 @@ impl Winux {
 
     /// Asks a window that does not fill the screen any more for the size it had before.
     fn restore_size(&mut self, id: WindowId) {
-        let Some(rect) = self.stack.geometry(id) else { return };
+        let Some(rect) = self.stack.content(id) else { return };
         let fixed = self.has_fixed_size(id);
         if let Some(managed) = self.windows.get_mut(&id)
             && !fixed
@@ -290,6 +319,14 @@ impl Winux {
         }
     }
 
+    /// Adds or takes away our title bar, as the application wants it.
+    pub fn update_title_bar(&mut self, id: WindowId) {
+        let Some(managed) = self.windows.get(&id) else { return };
+        if self.stack.set_title_bar(id, wants_title_bar(&managed.window)) {
+            self.sync_layout();
+        }
+    }
+
     /// Asks a window for a new size. The geometry of a Wayland window changes once it has drawn that
     /// size; X11 windows have to accept it.
     pub fn request_geometry(&mut self, id: WindowId, rect: Rect) {
@@ -297,7 +334,8 @@ impl Winux {
             if managed.window.x11_surface().is_some() {
                 self.stack.set_geometry(id, rect);
             } else {
-                managed.size_request = Some((rect.w, rect.h));
+                let height = rect.h - self.stack.title_bar_height(id);
+                managed.size_request = Some((rect.w, height.max(1)));
             }
             self.sync_layout();
         }
@@ -316,6 +354,8 @@ impl Winux {
             }
             return;
         }
+        self.update_title_bar(id);
+        let Some(managed) = self.windows.get_mut(&id) else { return };
         let Some(before) = self.stack.geometry(id).filter(|_| !fixed) else {
             return;
         };
@@ -324,7 +364,8 @@ impl Winux {
             return;
         }
         let size = managed.window.geometry().size;
-        let mut rect = Rect { w: size.w, h: size.h, ..before };
+        let height = size.h.saturating_add(self.stack.title_bar_height(id));
+        let mut rect = Rect { w: size.w, h: height, ..before };
         if let Some((edges, start)) = managed.resize {
             if edges.left {
                 rect.x = start.x + start.w - rect.w;
@@ -361,7 +402,7 @@ impl Winux {
             }
         }
         for id in visible {
-            let (Some(managed), Some(rect)) = (self.windows.get(&id), self.stack.geometry(id))
+            let (Some(managed), Some(rect)) = (self.windows.get(&id), self.stack.content(id))
             else {
                 continue;
             };
@@ -377,6 +418,7 @@ impl Winux {
         self.sync_x11_stacking();
         self.sync_keyboard_focus();
         self.sync_taskbars();
+        self.sync_title_bars();
         self.loop_handle.insert_idle(Self::refresh_pointer_focus);
         self.queue_redraw();
     }
@@ -405,6 +447,7 @@ impl Winux {
         };
         let location = pointer.current_location();
         let under = self.surface_under(location);
+        self.update_hovered(location);
         if pointer.current_focus() != under.map(|(surface, _)| surface) {
             self.on_pointer_motion(location, InputTime::now());
         }

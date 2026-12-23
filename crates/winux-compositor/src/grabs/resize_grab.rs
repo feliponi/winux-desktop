@@ -36,7 +36,7 @@ impl Winux {
     }
 }
 
-fn resize_icon(edges: Edges) -> CursorIcon {
+pub fn resize_icon(edges: Edges) -> CursorIcon {
     match (edges.left, edges.right, edges.top, edges.bottom) {
         (true, _, true, _) | (_, true, _, true) => CursorIcon::NwseResize,
         (_, true, true, _) | (true, _, _, true) => CursorIcon::NeswResize,
@@ -59,7 +59,10 @@ impl PointerGrab<Winux> for ResizeGrab {
             return;
         };
         let delta = (event.location - self.start_data.location).to_i32_round::<i32>();
-        let (min, max) = managed.size_limits();
+        let (mut min, mut max) = managed.size_limits();
+        let bar = data.stack.title_bar_height(self.id);
+        min.1 = min.1.saturating_add(bar);
+        max.1 = max.1.saturating_add(bar);
         let area = data.stack.screen_of(self.id).unwrap_or_default().work_area;
         let delta = limit_resize(self.start, self.edges, delta.into(), area);
         let rect = resize(self.start, self.edges, delta, min, Some(max));

@@ -4809,6 +4809,8 @@ name = "winux-apps"
 version = "0.1.0"
 dependencies = [
  "freedesktop-icons",
+ "image",
+ "resvg",
  "tracing",
  "unicode-normalization",
  "winux-ipc",
@@ -4818,6 +4820,7 @@ dependencies = [
 name = "winux-compositor"
 version = "0.1.0"
 dependencies = [
+ "cosmic-text",
  "smithay",
  "smithay-client-toolkit 0.21.1",
  "tracing",
@@ -4825,6 +4828,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "winux-apps",
  "winux-ipc",
  "winux-wm",
 ]
@@ -4900,7 +4904,7 @@ name = "winux-ui"
 version = "0.1.0"
 dependencies = [
  "iced",
- "resvg",
+ "winux-apps",
  "winux-system",
 ]
 

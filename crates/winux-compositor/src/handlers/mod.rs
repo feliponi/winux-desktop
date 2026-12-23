@@ -1,5 +1,6 @@
 mod activation;
 pub mod compositor;
+pub mod decoration;
 pub mod layer_shell;
 mod scale;
 pub mod xdg_shell;

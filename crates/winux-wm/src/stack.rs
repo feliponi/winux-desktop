@@ -1,4 +1,4 @@
-use crate::{Rect, WindowId};
+use crate::{Rect, WindowId, geometry::TITLE_BAR};
 
 const CASCADE_STEP: i32 = 32;
 
@@ -15,10 +15,18 @@ pub struct Screen {
 #[derive(Debug, Clone, PartialEq)]
 struct Entry {
     id: WindowId,
-    /// Geometry when neither maximized nor fullscreen.
+    /// Geometry when neither maximized nor fullscreen, with the title bar if there is one.
     normal: Rect,
     maximized: bool,
     fullscreen: bool,
+    /// Whether we draw its title bar.
+    title_bar: bool,
+}
+
+impl Entry {
+    fn title_bar_height(&self) -> i32 {
+        if self.title_bar { TITLE_BAR } else { 0 }
+    }
 }
 
 /// All windows of a workspace: their geometry, stacking order and focus.
@@ -50,15 +58,22 @@ impl WindowStack {
     }
 
     /// Places a new window, focuses it and returns its geometry. A dialog goes to the middle of its
-    /// parent, other windows are cascaded.
-    pub fn add(&mut self, id: WindowId, size: (i32, i32), parent: Option<WindowId>) -> Rect {
+    /// parent, other windows are cascaded. `size` is without the title bar.
+    pub fn add(
+        &mut self,
+        id: WindowId,
+        size: (i32, i32),
+        parent: Option<WindowId>,
+        title_bar: bool,
+    ) -> Rect {
+        let height = size.1.saturating_add(if title_bar { TITLE_BAR } else { 0 });
         let parent = parent.and_then(|parent| self.geometry(parent));
         let screen = match parent {
             Some(parent) => self.screen_at(parent.center()),
             None => self.active_screen(),
         };
         let area = screen.work_area;
-        let (w, h) = (size.0.min(area.w).max(1), size.1.min(area.h).max(1));
+        let (w, h) = (size.0.min(area.w).max(1), height.min(area.h).max(1));
         let normal = match parent {
             Some(parent) => {
                 let x = parent.x + (parent.w - w) / 2;
@@ -67,7 +82,8 @@ impl WindowStack {
             }
             None => self.next_in_cascade(area, w, h),
         };
-        self.windows.insert(0, Entry { id, normal, maximized: false, fullscreen: false });
+        let entry = Entry { id, normal, maximized: false, fullscreen: false, title_bar };
+        self.windows.insert(0, entry);
         normal
     }
 
@@ -106,8 +122,39 @@ impl WindowStack {
         self.visible_mru().chain(self.minimized.iter().rev().copied()).collect()
     }
 
+    /// The place of a window, including its title bar.
     pub fn geometry(&self, id: WindowId) -> Option<Rect> {
         self.get(id).map(|window| self.current(window))
+    }
+
+    /// The part of a window that its application draws.
+    pub fn content(&self, id: WindowId) -> Option<Rect> {
+        let window = self.get(id)?;
+        let rect = self.current(window);
+        let bar = if window.fullscreen { 0 } else { window.title_bar_height() };
+        Some(Rect { y: rect.y + bar, h: (rect.h - bar).max(1), ..rect })
+    }
+
+    /// Whether a title bar is to be drawn. Nothing is, over a fullscreen window.
+    pub fn shows_title_bar(&self, id: WindowId) -> bool {
+        self.get(id).is_some_and(|window| window.title_bar && !window.fullscreen)
+    }
+
+    /// How much taller than its contents a window is, when not fullscreen.
+    pub fn title_bar_height(&self, id: WindowId) -> i32 {
+        self.get(id).map_or(0, Entry::title_bar_height)
+    }
+
+    /// Adds or takes away the title bar, around contents that keep their size. Returns whether that
+    /// was a change.
+    pub fn set_title_bar(&mut self, id: WindowId, title_bar: bool) -> bool {
+        let Some(window) = self.get_mut(id).filter(|window| window.title_bar != title_bar) else {
+            return false;
+        };
+        let before = window.title_bar_height();
+        window.title_bar = title_bar;
+        window.normal.h = (window.normal.h - before + window.title_bar_height()).max(1);
+        true
     }
 
     /// Moves or resizes a window, which is then neither maximized nor fullscreen.
@@ -260,9 +307,9 @@ mod tests {
     fn dialog_opens_in_the_middle_of_its_parent() {
         let mut stack = stack(1);
         stack.set_geometry(id(1), Rect::new(300, 200, 400, 300));
-        assert_eq!(stack.add(id(2), (200, 100), Some(id(1))), Rect::new(400, 300, 200, 100));
+        assert_eq!(stack.add(id(2), (200, 100), Some(id(1)), false), Rect::new(400, 300, 200, 100));
         // The cascade continues as if the dialog had not been there.
-        assert_eq!(stack.add(id(3), (400, 300), None), Rect::new(32, 32, 400, 300));
+        assert_eq!(stack.add(id(3), (400, 300), None, false), Rect::new(32, 32, 400, 300));
     }
 
     #[test]
@@ -280,12 +327,15 @@ mod tests {
         let mut stack = stack(1);
         stack.set_geometry(id(1), Rect::new(-300, 700, 400, 300));
         let bottom = AREA.h - 300;
-        assert_eq!(stack.add(id(2), (600, 300), Some(id(1))), Rect::new(0, bottom, 600, 300));
+        assert_eq!(
+            stack.add(id(2), (600, 300), Some(id(1)), false),
+            Rect::new(0, bottom, 600, 300)
+        );
     }
 
     #[test]
     fn dialog_of_an_unknown_window_is_cascaded() {
-        assert_eq!(stack(0).add(id(1), (400, 300), Some(id(9))), Rect::new(0, 0, 400, 300));
+        assert_eq!(stack(0).add(id(1), (400, 300), Some(id(9)), false), Rect::new(0, 0, 400, 300));
     }
 
     #[test]
@@ -318,6 +368,33 @@ mod tests {
         assert!(!stack.is_fullscreen(id(1)) && !stack.is_maximized(id(1)));
     }
 
+    #[test]
+    fn a_title_bar_is_part_of_the_window() {
+        let mut stack = stack(0);
+        assert_eq!(stack.add(id(1), (400, 300), None, true), Rect::new(0, 0, 400, 332));
+        assert_eq!(stack.content(id(1)), Some(Rect::new(0, 32, 400, 300)));
+        stack.toggle_maximize(id(1));
+        assert_eq!(stack.content(id(1)), Some(Rect::new(0, 32, AREA.w, AREA.h - 32)));
+        stack.set_fullscreen(id(1), true);
+        assert_eq!(stack.content(id(1)), Some(FULL));
+        assert!(!stack.shows_title_bar(id(1)));
+        assert_eq!(stack.add(id(2), (3000, 2000), None, true), AREA, "it still fits");
+        assert_eq!(stack.add(id(3), (400, i32::MAX), None, true).h, AREA.h);
+    }
+
+    #[test]
+    fn a_title_bar_that_comes_or_goes_leaves_the_contents_alone() {
+        let mut stack = stack(1);
+        let before = stack.content(id(1)).unwrap();
+        assert!(stack.set_title_bar(id(1), true));
+        assert!(!stack.set_title_bar(id(1), true), "no change");
+        let after = stack.content(id(1)).unwrap();
+        assert_eq!((after.w, after.h, after.y), (before.w, before.h, before.y + 32));
+        assert!(stack.set_title_bar(id(1), false));
+        assert_eq!(stack.content(id(1)), Some(before));
+        assert!(!stack.set_title_bar(id(9), true), "an unknown window");
+    }
+
     fn id(n: u64) -> WindowId {
         WindowId(n)
     }
@@ -326,7 +403,7 @@ mod tests {
     fn stack(count: u64) -> WindowStack {
         let mut stack = WindowStack::new(screen(AREA));
         for n in 1..=count {
-            stack.add(id(n), (400, 300), None);
+            stack.add(id(n), (400, 300), None, false);
         }
         stack
     }
@@ -334,8 +411,8 @@ mod tests {
     #[test]
     fn second_window_cascades() {
         let mut stack = WindowStack::new(screen(AREA));
-        let first = stack.add(id(1), (400, 300), None);
-        let second = stack.add(id(2), (400, 300), None);
+        let first = stack.add(id(1), (400, 300), None, false);
+        let second = stack.add(id(2), (400, 300), None, false);
         assert_eq!((second.x - first.x, second.y - first.y), (32, 32));
     }
 
@@ -343,14 +420,14 @@ mod tests {
     fn cascade_never_leaves_the_work_area() {
         let mut stack = WindowStack::new(screen(AREA));
         for n in 0..100 {
-            let rect = stack.add(id(n), (400, 300), None);
+            let rect = stack.add(id(n), (400, 300), None, false);
             assert!(rect.x + rect.w <= AREA.w && rect.y + rect.h <= AREA.h, "{rect:?}");
         }
     }
 
     #[test]
     fn add_larger_than_work_area() {
-        assert_eq!(WindowStack::new(screen(AREA)).add(id(1), (3000, 2000), None), AREA);
+        assert_eq!(WindowStack::new(screen(AREA)).add(id(1), (3000, 2000), None, false), AREA);
     }
 
     #[test]
@@ -438,7 +515,7 @@ mod tests {
     fn tiny_work_area_does_not_panic() {
         let mut stack = stack(2);
         stack.set_screens(vec![screen(Rect::new(0, 0, 0, 0))]);
-        stack.add(id(3), (400, 300), None);
+        stack.add(id(3), (400, 300), None, false);
     }
 
     #[test]
@@ -474,10 +551,10 @@ mod tests {
     #[test]
     fn windows_open_on_the_active_screen_and_dialogs_with_their_parent() {
         let mut stack = two_screens();
-        assert_eq!(stack.add(id(1), (400, 300), None).x, 0);
+        assert_eq!(stack.add(id(1), (400, 300), None, false).x, 0);
         stack.set_active_screen(2);
-        assert_eq!(stack.add(id(2), (400, 300), None).x, 1000 + 32);
-        let dialog = stack.add(id(3), (200, 100), Some(id(1)));
+        assert_eq!(stack.add(id(2), (400, 300), None, false).x, 1000 + 32);
+        let dialog = stack.add(id(3), (200, 100), Some(id(1)), false);
         assert_eq!((dialog.x, dialog.y), (100, 100));
         stack.set_active_screen(9);
         assert_eq!(stack.active_screen().id, 1, "a screen that is gone");
@@ -486,7 +563,7 @@ mod tests {
     #[test]
     fn maximized_and_fullscreen_windows_fill_their_own_screen() {
         let mut stack = two_screens();
-        stack.add(id(1), (400, 300), None);
+        stack.add(id(1), (400, 300), None, false);
         stack.set_geometry(id(1), Rect::new(900, 100, 400, 300));
         assert_eq!(stack.toggle_maximize(id(1)), Some(side(2, 1000).work_area));
         stack.set_geometry(id(1), Rect::new(700, 100, 400, 300));
@@ -497,14 +574,14 @@ mod tests {
     #[test]
     fn a_fullscreen_window_covers_only_its_screen() {
         let mut stack = two_screens();
-        stack.add(id(1), (400, 300), None);
+        stack.add(id(1), (400, 300), None, false);
         stack.set_fullscreen(id(1), true);
         stack.set_active_screen(2);
-        stack.add(id(2), (400, 300), None);
+        stack.add(id(2), (400, 300), None, false);
         assert!(stack.is_covered(1), "even while a window elsewhere has the focus");
         assert!(!stack.is_covered(2));
         stack.set_active_screen(1);
-        stack.add(id(3), (400, 300), None);
+        stack.add(id(3), (400, 300), None, false);
         assert!(!stack.is_covered(1), "another window is in front");
     }
 
@@ -516,7 +593,7 @@ mod tests {
             (2, Rect::new(1700, 600, 400, 300)),
             (3, Rect::new(1200, 100, 400, 300)),
         ] {
-            stack.add(id(number), (400, 300), None);
+            stack.add(id(number), (400, 300), None, false);
             stack.set_geometry(id(number), rect);
         }
         stack.toggle_maximize(id(3));
@@ -530,7 +607,7 @@ mod tests {
     #[test]
     fn windows_follow_a_screen_that_moves() {
         let mut stack = two_screens();
-        stack.add(id(1), (400, 300), None);
+        stack.add(id(1), (400, 300), None, false);
         stack.set_geometry(id(1), Rect::new(1200, 100, 400, 300));
         stack.set_screens(vec![side(1, 0), side(2, 1500)]);
         assert_eq!(stack.geometry(id(1)), Some(Rect::new(1700, 100, 400, 300)));

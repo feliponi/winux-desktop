@@ -1,10 +1,7 @@
 //! Draws symbols and icons.
 
 use iced::widget::image::Handle;
-use resvg::{
-    tiny_skia::{Pixmap, Transform},
-    usvg::{Options, Tree},
-};
+use winux_apps::Picture;
 
 /// In pixels: sharp at the sizes we show on screens with a scale of up to two.
 pub const SIZE: u32 = 64;
@@ -19,17 +16,9 @@ pub fn symbol(svg: &str) -> Option<Handle> {
 
 /// Draws an icon in the size that we keep them in.
 pub fn from_svg(data: &[u8]) -> Option<Handle> {
-    let tree = Tree::from_data(data, &Options::default()).ok()?;
-    let size = tree.size();
-    let scale = SIZE as f32 / size.width().max(size.height());
-    let mut pixels = Pixmap::new(SIZE, SIZE)?;
-    let (x, y) = (size.width() * scale, size.height() * scale);
-    let transform = Transform::from_scale(scale, scale)
-        .post_translate((SIZE as f32 - x) / 2.0, (SIZE as f32 - y) / 2.0);
-    resvg::render(&tree, transform, &mut pixels.as_mut());
-    let straight = pixels.pixels().iter().flat_map(|pixel| {
-        let color = pixel.demultiply();
-        [color.red(), color.green(), color.blue(), color.alpha()]
-    });
-    Some(Handle::from_rgba(SIZE, SIZE, straight.collect::<Vec<u8>>()))
+    winux_apps::from_svg(data, SIZE).map(handle)
+}
+
+pub fn handle(picture: Picture) -> Handle {
+    Handle::from_rgba(picture.width, picture.height, picture.pixels)
 }

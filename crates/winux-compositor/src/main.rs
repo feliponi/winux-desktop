@@ -9,12 +9,14 @@ mod input;
 #[cfg(feature = "test-input")]
 mod input_script;
 mod keybindings;
+mod label;
 mod render;
 mod screens;
 mod session_bus;
 mod state;
 mod switcher;
 mod taskbar;
+mod title_bar;
 mod windows;
 mod winit;
 mod xwayland;

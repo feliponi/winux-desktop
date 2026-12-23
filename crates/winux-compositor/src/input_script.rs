@@ -222,7 +222,7 @@ impl Winux {
                 continue;
             };
             tracing::info!(
-                "layout app_id={} x={} y={} w={} h={} maximized={} focused={} keyboard={}",
+                "layout app_id={} x={} y={} w={} h={} maximized={} focused={} keyboard={} bar={}",
                 managed.app_id,
                 rect.x,
                 rect.y,
@@ -231,6 +231,7 @@ impl Winux {
                 self.stack.is_maximized(id),
                 self.stack.focused() == Some(id),
                 keyboard.is_some() && keyboard == Some(KeyboardFocus::window(&managed.window)),
+                self.stack.shows_title_bar(id),
             );
         }
     }

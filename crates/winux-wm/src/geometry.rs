@@ -12,11 +12,16 @@ pub struct Rect {
 
 /// How much of a window must stay on screen to be grabbed with the pointer.
 pub(crate) const REACHABLE_WIDTH: i32 = 64;
-pub(crate) const TITLE_BAR: i32 = 32;
+/// The height of a title bar.
+pub const TITLE_BAR: i32 = 32;
 
 impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Self { x, y, w, h }
+    }
+
+    pub(crate) fn contains(self, (x, y): (i32, i32)) -> bool {
+        (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 
     /// Moves the rectangle inside `area`, to the top left if it is larger.

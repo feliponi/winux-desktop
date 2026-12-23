@@ -58,11 +58,13 @@ impl XdgShellHandler for Winux {
         {
             managed.app_id = crate::windows::cleaned(app_id(&managed.window));
             self.sync_taskbars();
+            self.sync_title_bars();
         }
     }
 
     fn title_changed(&mut self, _: ToplevelSurface) {
         self.sync_taskbars();
+        self.sync_title_bars();
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {

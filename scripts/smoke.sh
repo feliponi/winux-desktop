@@ -291,13 +291,13 @@ case_outputs() {
 $(click 7400 '1262 776')
 8000 screenshot target/smoke/case_outputs_start.ppm")" || return 1
     local dir=target/smoke place; place() { layout "$1" "$2" && echo "$x,$y,$w,$h"; }
-    [ "$(place "$1" 1) $(place "$1" 2 | cut -d, -f1,2)" = "0,0,696,494 932,32" ] || { echo "opened at $(place "$1" 1) $(place "$1" 2)"; return 1; }
+    [ "$(place "$1" 1) $(place "$1" 2 | cut -d, -f1,2)" = "0,0,696,526 932,32" ] || { echo "opened at $(place "$1" 1) $(place "$1" 2)"; return 1; }
     [ "$(place "$1" 4)" = 900,0,900,752 ] || { echo "maximized to $(place "$1" 4)"; return 1; }
-    [ "$(pixel $dir/case_outputs.ppm 1100 30) $(pixel $dir/case_outputs_switcher.ppm 1350 335)" = "eef2f8 eef2f8" ] &&
-        [ "$(pixel $dir/case_outputs.ppm 800 30)" != eef2f8 ] || { echo "menus on the wrong screen"; return 1; }
+    [ "$(pixel $dir/case_outputs.ppm 1100 38) $(pixel $dir/case_outputs_switcher.ppm 1350 335)" = "eef2f8 eef2f8" ] &&
+        [ "$(pixel $dir/case_outputs.ppm 800 38)" != eef2f8 ] || { echo "menus on the wrong screen"; return 1; }
     [ "$(place "$1" 6) $(place "$1" 8 | cut -d, -f1,2)" = "0,0,1800,752 32,32" ] || { echo "moved to $(place "$1" 6), then $(place "$1" 8)"; return 1; }
     [ "$(pixel $dir/case_outputs_again.ppm 910 770) $(pixel $dir/case_outputs_again.ppm 10 770)" = "eef2f8 eef2f8" ] || { echo "a taskbar is missing"; return 1; }
-    [ "$(pixel $dir/case_outputs_start.ppm 1100 30)" = eef2f8 ] || { echo "Start did not open on the new screen"; return 1; }
+    [ "$(pixel $dir/case_outputs_start.ppm 1100 38)" = eef2f8 ] || { echo "Start did not open on the new screen"; return 1; }
 }
 
 # A window can be dragged to the other screen, and in fullscreen covers only that one.
@@ -1095,6 +1095,105 @@ case_x11_foreign_drag() {
 3000 state')" || return 1
     has "$1" "grabber: asked to be moved" &&
         [ "$(grep -o 'app_id=Grabber x=[0-9]* y=[0-9]*' "$1" | sort -u | wc -l)" = 1 ] || { echo "the X11 window moved"; return 1; }
+}
+
+# Title bars of our own: the window grows by 32 and the buttons work. foot lets us draw them.
+case_title_bar() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 state
+1000 move 400 16
+1050 press left
+1100 move 460 66
+1150 release left
+1300 state
+$(click 1900 '500 66')
+$(click 2050 '500 66')
+2500 state
+$(click 2600 '1210 16')
+3100 state
+$(click 3200 '1165 16')
+3500 state")" || return 1
+    grep -q 'layout app_id=foot.*bar=true' "$1" || { echo "no title bar"; return 1; }
+    layout "$1" 1 && local x0=$x y0=$y w0=$w h0=$h && layout "$1" 2 &&
+        expect "a move by 60,50" "[ $x,$y,$w,$h = $((x0 + 60)),$((y0 + 50)),$w0,$h0 ]" &&
+        layout "$1" 3 && expect "maximized by a double click" '[ $x,$y,$w,$h,$maximized = 0,0,1280,800,true ]' &&
+        layout "$1" 4 && expect "restored by the button" "[ $x,$y,$w,$h,$maximized = $((x0 + 60)),$((y0 + 50)),$w0,$h0,false ]"
+}
+
+# Minimizing and closing with the buttons. A button left before the release does nothing.
+case_title_bar_buttons() {
+    run "$1" --command "foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+"1600 key alt+shift+m
+2000 state
+2100 move 1257 16
+2150 press left
+2200 move 600 400
+2250 release left
+2400 state
+$(click 2500 '1165 16')
+2900 state
+3000 key alt+shift+n
+3200 state")" || return 1
+    [ "$(grep -c 'window closed' "$1")" = 0 ] || { echo "a button worked that was left again"; return 1; }
+    [ "$(focus_order "$1")" = "two two one" ] && has "$1" "layout empty" || { echo "focus went $(focus_order "$1")"; return 1; }
+}
+
+case_title_bar_close() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 key alt+shift+m
+$(click 1500 '1257 16')
+2000 state")" || return 1
+    has "$1" "window closed app_id=foot" && has "$1" "layout empty"
+}
+
+# The border outside the window can be dragged, and the application learns its new size.
+case_title_bar_resize() {
+    run "$1" --command foot --input-script "$(script "$1" \
+"900 state
+1000 move 703 300
+1050 press left
+1100 move 803 300
+1150 release left
+1600 state")" || return 1
+    has "$1" "cursor=ew-resize" && layout "$1" 1 && local w0=$w && layout "$1" 2 &&
+        expect "about 100 wider" "[ \$w -gt $((w0 + 80)) ] && [ \$w -le $((w0 + 100)) ]"
+}
+
+# Colors: with and without focus, and the close button under the pointer.
+case_title_bar_colors() {
+    run "$1" --command "foot --app-id=one & sleep 0.7; exec foot --app-id=two" --input-script "$(script "$1" \
+"1500 key alt+shift+m
+2000 move 1235 16
+2300 screenshot target/smoke/case_title_bar_colors.ppm
+2400 key alt+shift+m
+2700 screenshot target/smoke/case_title_bar_colors2.ppm
+2800 state")" || return 1
+    local shot=target/smoke/case_title_bar_colors colors
+    colors="$(pixel $shot.ppm 900 16) $(pixel $shot.ppm 1240 6) $(pixel ${shot}2.ppm 20 5)"
+    [ "$colors" = "eef2f8 c42b1c f7f8fa" ] || { echo "colors: $colors"; return 1; }
+    grep -q 'title drawn' "$1" || { echo "no title"; return 1; }
+}
+
+# Whoever draws a title bar alone keeps it. GTK asks through the protocol of KDE.
+case_title_bar_choice() {
+    run "$1" --command "foot -o csd.preferred=client --app-id=own & sleep 0.5; exec python3 tests/clients/gtk3.py" \
+        --input-script "$(script "$1" "3000 state")" || return 1
+    grep -q 'app_id=own .*bar=false' "$1" || { echo "a second title bar"; return 1; }
+    grep -q 'app_id=gtk-plain .*bar=true' "$1" || { echo "no title bar for GTK"; return 1; }
+    grep -q 'app_id=gtk-header .*bar=false' "$1" || { echo "a second title bar for GTK"; return 1; }
+}
+
+# A fullscreen window has no title bar, and gets it back.
+case_title_bar_fullscreen() {
+    run "$1" --command "foot -o key-bindings.fullscreen=F11" --input-script "$(script "$1" \
+'900 state
+1000 key f11
+1500 state
+1600 key f11
+2100 state')" || return 1
+    [ "$(grep -o 'layout.*' "$1" | grep -o 'bar=[a-z]*' | paste -sd' ')" = "bar=true bar=false bar=true" ] || { echo "wrong title bars"; return 1; }
+    layout "$1" 1 && local h0=$h && layout "$1" 2 && expect "the whole screen" '[ $h = 800 ]' &&
+        layout "$1" 3 && expect "the old size" "[ \$h = $h0 ]"
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

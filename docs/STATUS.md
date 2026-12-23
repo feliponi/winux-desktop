@@ -1,7 +1,8 @@
 # Where the work stands
 
 Last worked on: 2026-12-23. Phase 3, part A, is complete under WSL, on branch `phase-3-system`; steps 1 to 5
-are merged into `main`. **Next: the checks on the MacBook**, see below. The plan that was followed is
+are merged into `main`. The checks on the MacBook are done in part, see below. **Now: window frames**, on
+branch `window-frames`, step 1 of 6 done. The plan followed for Phase 3 is
 [Phase 3, part A](superpowers/plans/2026-12-23-phase-3-system.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -24,7 +25,8 @@ are merged into `main`. **Next: the checks on the MacBook**, see below. The plan
 
 All 68 cases of `scripts/smoke.sh` passed on Ubuntu 26.04 under WSL (2026-12-23). On the MacBook, 54
 passed in one run and the other 14 when repeated, some only with fewer at once (`JOBS=1`): with four at
-once the computer is too slow for their timing. `case_snap_bus` was added since.
+once the computer is too slow for their timing. `case_snap_bus` was added since, and seven cases for
+title bars. With those, all 76 passed on the MacBook, 13 of them only when repeated one at a time.
 
 The shell learned of open windows late because the wallpaper was drawn on the thread that receives
 Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
@@ -35,12 +37,20 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 
 ## What comes next
 
-The checks on the MacBook have begun; item 1 of the list is done. In between, a plan for
-[window frames](superpowers/plans/2026-12-23-window-frames.md) (in Portuguese) awaits approval.
+The [plan for window frames](superpowers/plans/2026-12-23-window-frames.md) (in Portuguese) comes first:
 
-In this order. The first was agreed on 2026-12-23, the rest is the proposal:
+| Step | State |
+|---|---|
+| 1. Title bars for programs that leave them to us (`xdg-decoration`, KDE's protocol) | Done, tested |
+| 2. X11 programs | Next |
+| 3. Theme for GTK and libadwaita | Open |
+| 4. Rounded frame and shadow | Open |
+| 5. Firefox and Chrome | Open |
+| 6. Closing: measurements, review | Open |
 
-1. The checks on the MacBook Air with Ubuntu, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
+After it, in this order. This is a proposal:
+
+1. What is left of the checks on the MacBook Air, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).
 2. Phase 1b: Winux on its own, started from a text console, without a desktop around it. Needs a plan,
    approval and `libgbm-dev`.
 3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
@@ -70,7 +80,7 @@ Phase 1b and needs a plan of its own.
 | 8. `winux-settings`: wallpaper, taskbar, sound, network, about | Done with fake services |
 | 9. Closing: crashing services, measurements, independent review | Done under WSL, see [the results](phase-3-results.md) |
 
-Building needs `libpulse-dev`. Tests need `python3-dbusmock`, and download a sound server into
+Building needs `libpulse-dev`. Tests need `python3-dbusmock` and GTK 3 for Python (`python3-gi`, `gir1.2-gtk-3.0`), and download a sound server into
 `target/tools` without installing it (`scripts/test-sound-server.sh`, needs `apt-get`). On the MacBook, check that the battery agrees with GNOME's, that pulling
 the cable changes its symbol, and that the log shows `system Brightness(...)` when GNOME changes the
 brightness (`RUST_LOG=winux_shell=debug`). GNOME keeps the brightness keys to itself, so the ones of
@@ -133,8 +143,17 @@ The controls are real, even in a nested session. Tests must use a bus of their o
 - An unknown key in the settings file counts as a mistake, so that typing errors are noticed. Pinning
   never overwrites a file with a mistake.
 
+- **Title bars:** the compositor draws them, below the surfaces of each window. Programs that insist on their own
+  keep it. The space of a window in `winux-wm` includes the bar. Eight pixels outside such a window resize it,
+  because its program draws no border. Icons and titles are drawn on a thread of their own, so a slow font
+  or icon never holds up the session. They cost about 3 MiB with three windows (39.0 to
+  42.1 MiB on the MacBook, release build, scale 1.5), and no CPU time at rest. A button acts when it is released on it.
+
 ## Known gaps
 
+- X11 programs that expect a title bar from the desktop have none yet (window frames, step 2).
+- `brightness::tests::a_refused_change_leaves_the_control` failed once and passed whenever repeated: the test
+  itself has a race when the fake service appears.
 - Fast-changing X11 programs slow the session down. No middle-click paste, drag icons or input methods.
 - XPM icons (IDLE, Eclipse) cannot be decoded; a letter is shown.
 - Programs that run only once by other means than D-Bus may open in the host desktop if they already run

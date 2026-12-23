@@ -161,11 +161,12 @@ impl XwmHandler for Winux {
                 if let Some(rect) = self.stack.geometry(id)
                     && !self.has_fixed_size(id)
                 {
-                    let rect = Rect { w: wanted.size.w, h: wanted.size.h, ..rect };
+                    let h = wanted.size.h.saturating_add(self.stack.title_bar_height(id));
+                    let rect = Rect { w: wanted.size.w, h, ..rect };
                     self.stack.set_geometry(id, rect);
                 }
                 // The protocol requires an answer even when nothing changed.
-                if let Some(rect) = self.stack.geometry(id) {
+                if let Some(rect) = self.stack.content(id) {
                     configure(&surface, rect);
                 }
                 self.sync_layout();

@@ -66,3 +66,42 @@ if (navigator.clipboard) {
     box.append(block, button);
   }
 }
+
+// The demonstration of Winux AI goes from task to task while it is seen. Choosing a task stops that, and so
+// does the button. Without motion, the tasks are only chosen by hand.
+const demo = document.querySelector(".demo");
+const pause = demo.querySelector(".demo-pause");
+const tasks = [...demo.querySelectorAll('input[name="task"]')];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let playing = !still.matches;
+let seen = false;
+let timer;
+
+function play() {
+  clearTimeout(timer);
+  pause.textContent = playing ? "Pause" : "Play";
+  if (!playing || !seen) return;
+  timer = setTimeout(() => {
+    const next = (tasks.findIndex((task) => task.checked) + 1) % tasks.length;
+    tasks[next].checked = true;
+    play();
+  }, 9000);
+}
+pause.hidden = still.matches;
+pause.addEventListener("click", () => {
+  playing = !playing;
+  demo.classList.toggle("paused", !playing);
+  play();
+});
+for (const task of tasks) {
+  task.addEventListener("change", () => {
+    playing = false;
+    // The chosen task still plays once.
+    demo.classList.remove("paused");
+    play();
+  });
+}
+new IntersectionObserver(([entry]) => {
+  seen = entry.isIntersecting;
+  play();
+}, { threshold: 0.3 }).observe(demo);

@@ -31,6 +31,7 @@
     </a>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" hidden>Menu</button>
     <nav id="nav-links" aria-label="Main">
+      <a href="#winux-ai">Winux AI</a>
       <a href="#about">About</a>
       <a href="#features">Features</a>
       <a href="#technology">Technology</a>
@@ -49,7 +50,8 @@
       <p class="lede">Winux is an independent, Windows-inspired desktop environment for Linux, built from the ground up with Rust.</p>
       <div>
         <div class="actions">
-          <a class="button primary" href="#about">Explore Winux</a>
+          <a class="button primary" href="#winux-ai">Meet Winux AI</a>
+          <a class="button" href="#about">Explore Winux</a>
           <a class="button" href="https://github.com/feliponi/winux-desktop">View on GitHub</a>
         </div>
         <p class="facts">Open Source · Built with Rust · Early Development</p>
@@ -82,6 +84,79 @@
   </fieldset>
 </section>
 
+<!-- WINUX AI
+     Source: docs/winux-ai.md (idea, stages) and docs/winux-ai-results.md (measurements). Keep apart what
+     works and what is only planned. The demonstration is a drawing in HTML and CSS, not a capture: each
+     .scene plays when its radio button is chosen, and main.js goes on to the next one. -->
+<section class="ai" id="winux-ai" aria-labelledby="ai-title">
+  <div class="wrap">
+    <div class="split-head">
+      <h2 id="ai-title">Winux AI: help that belongs to the desktop</h2>
+      <p>Say what you want done, in your own words. Winux AI is to work with your windows, your files and your settings, show each step, and leave the decisions to you, without an account, an API key or anything extra to install.</p>
+    </div>
+
+    <fieldset class="demo">
+      <legend class="visually-hidden">Choose a task to see how Winux AI is meant to carry it out</legend>
+      <input class="view" type="radio" name="task" id="task-windows" checked>
+      <input class="view" type="radio" name="task" id="task-mail">
+      <input class="view" type="radio" name="task" id="task-paper">
+      <input class="view" type="radio" name="task" id="task-help">
+      <input class="view" type="radio" name="task" id="task-weather">
+      <div class="demo-screen" aria-hidden="true">
+        <svg class="visually-hidden"><symbol id="sky-sun" viewBox="0 0 64 64"><circle cx="32" cy="32" r="13" fill="#f5a623"/><path d="M32 6v8M32 50v8M6 32h8M50 32h8M13.6 13.6l5.7 5.7M44.7 44.7l5.7 5.7M13.6 50.4l5.7-5.7M44.7 19.3l5.7-5.7" stroke="#f5a623" stroke-width="4" stroke-linecap="round"/></symbol><symbol id="sky-cloud" viewBox="0 0 64 64"><g fill="#8a97a8"><circle cx="20" cy="38" r="11"/><circle cx="34" cy="30" r="14"/><circle cx="47" cy="39" r="10"/><rect x="20" y="36" width="27" height="13"/></g></symbol></svg>
+        <div class="demo-desk">
+          <div class="green"></div>
+          <div class="mock editor"><p>Editor</p><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="mock browser"><p>Browser</p><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="scene s-windows">
+            <div class="panel"><p class="ask"><span>Put the editor and the browser side by side</span></p><ol><li>Found both windows</li><li>Left half, right half</li><li>Moved, and checked that they are in place</li></ol></div>
+          </div>
+          <div class="scene s-mail">
+            <div class="panel"><p class="ask"><span>Which mails need an answer from me?</span></p><ol><li>Read 14 new mails, here on this computer</li><li>3 need an answer, 2 drafts prepared</li></ol><ul class="mails"><li><b>Marta</b><span>Can we move Tuesday?</span><em>Draft ready</em></li><li><b>School</b><span>Trip: please confirm</span><em>Draft ready</em></li><li><b>Jonas</b><span>Question about the invoice</span><em>Needs you</em></li></ul><p class="end">Nothing is sent. That is up to you.</p></div>
+          </div>
+          <div class="scene s-paper">
+            <div class="panel"><p class="ask"><span>A calmer wallpaper, something green</span></p><ol><li>Found one among your pictures</li><li>This changes a setting. Go ahead?</li></ol><p class="choice"><b>Allow</b><span>Not now</span></p><p class="end">Done. Your windows were not touched.</p></div>
+          </div>
+          <div class="scene s-help">
+            <div class="panel"><p class="ask"><span>Why does the photo editor keep closing?</span></p><ol><li>Read its last three crash reports</li><li>A plugin no longer fits since Monday’s update</li></ol><p class="end">Turning the plugin off should help. Shall I show you where?</p></div>
+          </div>
+          <div class="scene s-weather">
+            <div class="panel"><p class="ask"><span>Weather for the weekend</span></p><ol><li>Asked for the forecast, nothing else was sent</li></ol><ul class="days"><li><b>Sat</b><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#sky-sun"/></svg><span>17° 8°</span></li><li><b>Sun</b><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#sky-cloud"/></svg><span>15° 11°</span></li></ul></div>
+          </div>
+          <div class="bar"><img src="assets/icons/winux.svg" alt="" width="28" height="28"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <div class="tasks">
+        <label for="task-windows"><b>Arrange your windows</b><span>“Put the editor and the browser side by side.” It finds them, moves them and checks the result.</span><em>Planned</em></label>
+        <label for="task-mail"><b>Go through your mail</b><span>It sums up what came in and prepares answers. The part that reads mail has no way to send anything.</span><em>Planned</em></label>
+        <label for="task-paper"><b>Change settings for you</b><span>Wallpaper, sound, taskbar: said in your words. It asks before it changes anything.</span><em>Planned</em></label>
+        <label for="task-help"><b>Find out what went wrong</b><span>A program crashes or a message makes no sense. It reads the reports and explains them plainly.</span><em>Planned</em></label>
+        <label for="task-weather"><b>Answer in the Start menu</b><span>The first task that is real: forecasts, in English and Portuguese.</span><em class=real>Works, soon in the public source</em></label>
+      </div>
+      <div class="demo-foot">
+        <p><strong>This is a drawing, not a recording.</strong> It shows how Winux AI is meant to work. Today only the last task is real.</p>
+        <button class="demo-pause" type="button" hidden>Pause</button>
+      </div>
+    </fieldset>
+
+    <dl class="parts promises">
+      <div><dt>Quiet by design</dt><dd>It is to act only when you ask, or while the computer is not in use. The first key or touch is to end anything it does in the background.</dd></div>
+      <div><dt>On your computer</dt><dd>Language models are to run locally, without an account or a cloud service. The internet is used only for requests that need it, such as the weather.</dd></div>
+      <div><dt>You stay in charge</dt><dd>The model may propose, ordinary code decides what is allowed. Background work only reads and prepares, and without AI the desktop is complete.</dd></div>
+    </dl>
+
+    <h3 class="path-title">How it is meant to grow</h3>
+    <ol class="path">
+      <li class="now"><span>In development</span><b>Answers in Start</b> Simple requests, recognized by fixed rules. The weather is the first.</li>
+      <li><span>Planned</span><b>Actions with permission</b> A short list of things it can do on the desktop, each checked before it happens and easy to stop.</li>
+      <li><span>Being studied</span><b>A local language model</b> To understand requests that no rule foresees, and to sum up what you would have to read.</li>
+      <li><span>Planned</span><b>Working beside you</b> Several steps across your programs, with every step visible, and the mouse yours at any moment.</li>
+      <li><span>Planned</span><b>Useful while you are away</b> Summaries and suggestions prepared after five minutes without input, waiting when you return.</li>
+    </ol>
+    <p class="aside path-note">Why not a model right away? We measured three small ones on the project’s laptop. The best solved 39 of 40 test tasks, but took about 15 seconds for each and 3 GB of memory, and failed on half of six requests from everyday use. That is not good enough yet. The measurements and the full plan will be published together with the code.</p>
+  </div>
+</section>
+
 <section class="about wrap" id="about" aria-labelledby="about-title">
   <h2 id="about-title">Its own desktop, from the compositor up</h2>
   <div class="about-text">
@@ -110,6 +185,19 @@
 
     <article class="feature flip">
       <div class="feature-text">
+        <h3>Ask Start a question</h3>
+        <p>Write “weather for the weekend” or “previsão do tempo em Lisboa”, press Enter, and the forecast appears right there. It is the first task of <a href="#winux-ai">Winux AI</a> that works.</p>
+        <ul class="marks">
+          <li>Sends nothing while you type, and never guesses where you are</li>
+          <li>Runs in a program of its own, which ends after the answer</li>
+        </ul>
+        <p class="aside"><strong>In development.</strong> There is no language model in it yet: fixed rules recognize the request. It works on our computer and is being reviewed before it joins the public source.</p>
+      </div>
+      <img class="shot" loading="lazy" src="assets/images/weather-800.webp" srcset="assets/images/weather-800.webp 800w, assets/images/weather-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="The Start menu with “previsao do tempo em lisboa” typed into the search field. Below it is a card in Portuguese with the forecast for Lisbon: seven days with symbols, temperatures and the chance of rain.">
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
         <h3>Windows under control</h3>
         <p>Move, resize, maximize, minimize and go fullscreen, with the mouse or the keyboard. The switcher lists windows by last use, and you can still change windows if the shell behind it crashes.</p>
         <dl class="keys">
@@ -124,7 +212,7 @@
       <img class="shot" loading="lazy" src="assets/images/switcher-detail-800.webp" srcset="assets/images/switcher-detail-800.webp 800w, assets/images/switcher-detail-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 680px" width="1440" height="1080" alt="Close-up of the window switcher with a terminal, a settings file and a code editor; the code editor is selected.">
     </article>
 
-    <article class="feature">
+    <article class="feature flip">
       <div class="feature-text">
         <h3>A taskbar that does its job</h3>
         <p>Pin what you use, see what is running, and right-click to close windows or unpin an app. Quick settings, Bluetooth, network, sound and battery sit beside the clock, and a click on the clock shows your notifications.</p>
@@ -138,7 +226,7 @@
       <img class="shot" loading="lazy" src="assets/images/sound-detail-800.webp" srcset="assets/images/sound-detail-800.webp 800w, assets/images/sound-detail-1200.webp 1200w" sizes="(max-width: 860px) 92vw, 680px" width="1200" height="900" alt="The sound menu above the taskbar, with volume sliders for output and microphone and a list of devices for each. The taskbar shows a loudspeaker, a battery at 80% and the clock.">
     </article>
 
-    <article class="feature flip">
+    <article class="feature">
       <div class="feature-text">
         <h3>Older apps come along</h3>
         <p>Winux speaks Wayland, the modern display protocol for Linux. Programs written for the older X11 system run through XWayland, and get the same window handling and taskbar buttons as everything else.</p>
@@ -219,6 +307,7 @@
           <li><b>Quick settings</b> Sound, brightness, battery, Wi-Fi and Bluetooth are built and tested with simulated devices; checks on a real laptop come next</li>
           <li><b>Everyday applications</b> Browsers, office and graphics apps still to be tested in full</li>
           <li><b>Performance</b> Measurements on real hardware</li>
+          <li><b><a href="#winux-ai">Winux AI</a>: first step</b> Weather forecasts in the Start menu, without a language model</li>
         </ul>
       </section>
       <section class="lane later" aria-labelledby="lane-later">
@@ -228,8 +317,8 @@
           <li><b>Login screen entry</b> One more choice beside your current desktop</li>
           <li><b>Lock screen and screen sharing</b></li>
           <li><b>Snap layouts, workspaces and themes</b></li>
-          <li><b>Terminal and file manager</b> Native to Winux</li>
           <li><b>Packages</b> For .deb and .rpm systems</li>
+          <li><b><a href="#winux-ai">Winux AI</a>: the assistant</b> Actions with permission, then a local language model, then work across programs</li>
         </ul>
       </section>
     </div>
@@ -253,7 +342,7 @@
     <li>
       <h3>Install the requirements</h3>
       <p>You also need Rust from <a href="https://rustup.rs">rustup</a>, which picks the right version by itself.</p>
-      <pre tabindex="0"><code>sudo apt install pkg-config libwayland-dev libxkbcommon-dev \
+      <pre tabindex="0"><code>sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev \
   libegl-dev libgles-dev libpulse-dev mold xwayland foot</code></pre>
     </li>
     <li>

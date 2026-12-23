@@ -40,6 +40,10 @@ branch selected.
 **Project status:** the section marked `PROJECT STATUS` in `index.html` follows
 [`docs/STATUS.md`](../docs/STATUS.md). Move an `<li>` from one list to another and change the date.
 
+**Winux AI:** the section marked `WINUX AI` follows [`docs/winux-ai.md`](../docs/winux-ai.md). It says what works and what is
+only planned; keep that when something is finished. The animated demonstration is drawn with HTML and
+CSS, and the text below it says so. The picture of the forecast is a real capture.
+
 **Captures:** all of them are real, taken from the nested session at scale 2 with the scripted input of
 the test build (see `screenshot` in `scripts/smoke.sh`). The sound and battery picture uses the simulated
 devices of `tests/fake_system.py`, and the text beside it says so. Before publishing a new one, check that

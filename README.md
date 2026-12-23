@@ -19,10 +19,10 @@ Winux currently runs as a nested Wayland session, allowing development and testi
 
 ## Technology
 
-- **Rust** — Core implementation
-- **Wayland / Smithay** — Display server and compositor
-- **Iced / wgpu** — Desktop shell and GPU rendering
-- **XWayland** — Compatibility with legacy X11 applications
+- **Rust** - Core implementation
+- **Wayland / Smithay** - Display server and compositor
+- **Iced / wgpu** - Desktop shell and GPU rendering
+- **XWayland** - Compatibility with legacy X11 applications
 
 ## Getting Started
 

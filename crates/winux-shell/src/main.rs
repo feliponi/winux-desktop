@@ -1,6 +1,7 @@
 //! The desktop interface: wallpaper, taskbar, Start menu and window switcher.
 
 mod app;
+mod bluetooth;
 mod icons;
 mod layout;
 mod network;

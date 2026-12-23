@@ -14,6 +14,7 @@ use winux_system::sound::Kind;
 
 use crate::{
     app::{Bar, Message, Shell},
+    bluetooth::BluetoothView,
     layout::{BAR, CLOCK, Slots},
     status::{self, BatteryView, SoundView},
     style,
@@ -36,6 +37,7 @@ pub enum Menu {
     /// For an application.
     Item(ItemMenu),
     Sound,
+    Bluetooth,
 }
 
 pub struct ItemMenu {
@@ -61,7 +63,8 @@ impl Shell {
     fn status_width(&self) -> f32 {
         let battery = if self.battery.is_some() { status::BATTERY } else { 0.0 };
         let sound = self.sound.as_ref().and_then(|view| view.sound.chosen(Kind::Output));
-        let buttons = u8::from(sound.is_some()) + u8::from(self.network.is_some());
+        let buttons = [sound.is_some(), self.network.is_some(), self.bluetooth.is_some()];
+        let buttons = buttons.map(u8::from).iter().sum::<u8>();
         CLOCK + battery + f32::from(buttons) * status::BUTTON
     }
 
@@ -96,17 +99,17 @@ impl Shell {
             text(self.time.format("%d/%m/%Y").to_string()).size(12),
         ]
         .align_x(Alignment::End);
-        let sound_open = self
-            .popup
-            .as_ref()
-            .is_some_and(|popup| popup.bar == bar.id && matches!(popup.menu, Menu::Sound));
+        let popup = self.popup.as_ref().filter(|popup| popup.bar == bar.id);
+        let sound_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Sound));
+        let bluetooth_open = popup.is_some_and(|popup| matches!(popup.menu, Menu::Bluetooth));
+        let bluetooth = self.bluetooth.as_ref().map(|view| view.view(bar.id, bluetooth_open));
         let sound = self.sound.as_ref().and_then(|sound| sound.view(bar.id, sound_open));
         let network = self.network.as_ref().map(|network| {
             let open = self.network_menu.as_ref().is_some_and(|menu| menu.bar == bar.id);
             network.view(bar.id, open)
         });
         let status = row![]
-            .push(row![].push(network).push(sound))
+            .push(row![].push(bluetooth).push(network).push(sound))
             .push(self.battery.as_ref().map(BatteryView::view))
             .push(clock)
             .spacing(12)
@@ -156,9 +159,15 @@ impl Shell {
             }
             Menu::Sound => {
                 let height = self.sound.as_ref().map_or(0.0, SoundView::menu_height);
-                let network = if self.network.is_some() { status::BUTTON } else { 0.0 };
-                let left = (bar.width - self.status_width() + network).max(0.0);
-                (status::SOUND_MENU, height, left, status::BUTTON)
+                let others = [self.network.is_some(), self.bluetooth.is_some()];
+                let others = f32::from(others.map(u8::from).iter().sum::<u8>());
+                let left = bar.width - self.status_width() + others * status::BUTTON;
+                (status::MENU, height, left.max(0.0), status::BUTTON)
+            }
+            Menu::Bluetooth => {
+                let height = self.bluetooth.as_ref().map_or(0.0, BluetoothView::menu_height);
+                let left = (bar.width - self.status_width()).max(0.0);
+                (status::MENU, height, left, status::BUTTON)
             }
         };
         IcedNewPopupSettings::new(
@@ -177,6 +186,10 @@ impl Shell {
             Menu::Item(menu) => menu,
             Menu::Sound => {
                 return self.sound.as_ref().map_or_else(|| space().into(), SoundView::view_menu);
+            }
+            Menu::Bluetooth => {
+                let view = self.bluetooth.as_ref().map(BluetoothView::view_menu);
+                return view.unwrap_or_else(|| space().into());
             }
         };
         let name = self.app(&popup.item.id).map_or("Unknown program", |app| &app.name);

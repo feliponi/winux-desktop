@@ -23,11 +23,13 @@ use winux_apps::App;
 use winux_config::{Alignment, Config};
 use winux_system::{
     System, Update,
+    bluetooth::{self, Bluetooth},
     network::{self, Network, Password},
     sound::{Kind, Request, Sound},
 };
 
 use crate::{
+    bluetooth::BluetoothView,
     layout::BAR,
     network::{NetworkMenu, NetworkView},
     recent,
@@ -57,6 +59,7 @@ pub struct Shell {
     system: System,
     pub battery: Option<BatteryView>,
     pub sound: Option<SoundView>,
+    pub bluetooth: Option<BluetoothView>,
     pub network: Option<NetworkView>,
     pub network_menu: Option<NetworkMenu>,
     /// One per screen.
@@ -90,6 +93,9 @@ pub enum Message {
     Tick,
     System(Update),
     Sound(Request),
+    Bluetooth(bluetooth::Request),
+    /// The Bluetooth symbol in this taskbar was clicked.
+    BluetoothMenu(Id),
     Network(network::Request),
     /// The network symbol in this taskbar was clicked.
     NetworkMenu(Id),
@@ -146,6 +152,7 @@ impl Shell {
             system,
             battery: None,
             sound: None,
+            bluetooth: None,
             network: None,
             network_menu: None,
             bars: Vec::new(),
@@ -230,9 +237,12 @@ impl Shell {
                     Update::Brightness(_) => {}
                     Update::Sound(sound) => return self.on_sound(sound),
                     Update::Network(network) => return self.on_network(network),
+                    Update::Bluetooth(bluetooth) => return self.on_bluetooth(bluetooth),
                 }
             }
             Message::Sound(request) => self.system.sound(request),
+            Message::Bluetooth(request) => self.system.bluetooth(request),
+            Message::BluetoothMenu(bar) => return self.open_popup(bar, Menu::Bluetooth),
             Message::Network(request) => self.system.network(request),
             Message::NetworkMenu(bar) => return self.toggle_network(bar),
             Message::ChooseNetwork(name) => {
@@ -627,6 +637,18 @@ impl Shell {
         if open && height(&self.sound) != old { self.close_popup() } else { Task::none() }
     }
 
+    fn on_bluetooth(&mut self, bluetooth: Option<Bluetooth>) -> Task<Message> {
+        let height = |view: &Option<BluetoothView>| view.as_ref().map(BluetoothView::menu_height);
+        let old = height(&self.bluetooth);
+        match (&mut self.bluetooth, bluetooth) {
+            (Some(view), Some(bluetooth)) => view.bluetooth = bluetooth,
+            (view, bluetooth) => *view = bluetooth.map(BluetoothView::new),
+        }
+        // The menu cannot change its size while it is open.
+        let open = self.popup.as_ref().is_some_and(|popup| matches!(popup.menu, Menu::Bluetooth));
+        if open && height(&self.bluetooth) != old { self.close_popup() } else { Task::none() }
+    }
+
     fn open_item_menu(&mut self, bar: Id, index: usize, commands: bool) -> Task<Message> {
         let Some(item) = self.items.get(index).cloned() else { return self.close_popup() };
         self.open_popup(bar, Menu::Item(ItemMenu { index, commands, item }))
@@ -639,7 +661,7 @@ impl Shell {
                 (Menu::Item(old), Menu::Item(new)) => {
                     (old.index, old.commands) == (new.index, new.commands)
                 }
-                (Menu::Sound, Menu::Sound) => true,
+                (Menu::Sound, Menu::Sound) | (Menu::Bluetooth, Menu::Bluetooth) => true,
                 _ => false,
             };
             same && popup.bar == bar
@@ -682,7 +704,8 @@ fn close(id: Id) -> Task<Message> {
     task::effect(Action::Window(WindowAction::Close(id)))
 }
 
-/// Keys and clicks that concern the Start menu or the network panel, whether or not a part of it used them.
+/// Keys and clicks that concern the Start menu or the network panel, whether or not a part of it
+/// used them.
 fn menu_input(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
     use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
     match event {

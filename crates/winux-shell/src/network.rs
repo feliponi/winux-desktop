@@ -156,12 +156,8 @@ impl NetworkView {
             let note = (!self.network.wired).then_some("Not connected. There is no Wi-Fi adapter.");
             return panel(content.push(note.map(hint)));
         };
-        let switch = toggler(wifi.enabled)
-            .on_toggle(|enabled| Message::Network(Request::Enable(enabled)))
-            .style(style::switch);
-        let title = row![text("Wi-Fi").size(15), space().width(Length::Fill), switch]
-            .align_y(Alignment::Center)
-            .padding(Padding::ZERO.horizontal(10.0));
+        let title =
+            switch("Wi-Fi", wifi.enabled, |enabled| Message::Network(Request::Enable(enabled)));
         content = content.push(title);
         if !wifi.enabled {
             return panel(content.push(hint("Wi-Fi is off.")));
@@ -238,7 +234,20 @@ fn panel<'a>(content: iced::widget::Column<'a, Message>) -> Element<'a, Message>
         .into()
 }
 
-fn hint<'a>(note: &'a str) -> Element<'a, Message> {
+/// A title with a switch at the other end.
+pub fn switch<'a>(
+    title: &'a str,
+    on: bool,
+    message: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    let switch = toggler(on).on_toggle(message).style(style::switch);
+    row![text(title).size(15), space().width(Length::Fill), switch]
+        .align_y(Alignment::Center)
+        .padding(Padding::ZERO.horizontal(10.0))
+        .into()
+}
+
+pub fn hint<'a>(note: &'a str) -> Element<'a, Message> {
     container(text(note)).padding(10).into()
 }
 

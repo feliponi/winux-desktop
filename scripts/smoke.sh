@@ -404,6 +404,23 @@ $(click 7600 '1230 321')
     layout "$1" 1 && expect "the keyboard back on the window" '[ $keyboard = true ]'
 }
 
+# Connecting, disconnecting and turning Bluetooth off from its menu.
+case_bluetooth() {
+    run "$1" --command "$(shell_with "$1" "$PINNED" fake) & exec foot" --input-script "$(script "$1" \
+"$(click 3000 '1021 776')
+3700 screenshot target/smoke/case_bluetooth.ppm
+$(click 3800 '1000 618')
+$(click 4600 '1000 664')
+$(click 4900 '1000 710')
+5900 screenshot target/smoke/case_bluetooth_used.ppm
+$(click 6000 '1129 578')
+6600 screenshot target/smoke/case_bluetooth_off.ppm")" || return 1
+    has "$1" 'name: "Headphones", link: Connecting' && has "$1" 'name: "Speaker", link: None, failed: true' || return 1
+    local states
+    states=$(grep -o 'system Bluetooth(Some.*' "$1" | tail -n2 | grep -oE '(enabled|link|failed): [A-Za-z]+' | cut -d' ' -f2 | paste -sd' ')
+    [ "$states" = "true Connected false None false None false false None false None false None false" ] || { echo "Bluetooth: $states"; return 1; }
+}
+
 # run-shell.sh must not enter a later session whose socket has the same name.
 case_restart_other_session() {
     local dir=${1%.log}.run bind='import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'

@@ -2,7 +2,7 @@
 
 Usage: fake_system.py <directory> <command...>
 The directory gets the address of the bus (`bus`) and a fake screen (`backlight/screen/brightness`).
-There are networks (see fake_networkmanager.py), a sound server with two outputs and two microphones,
+There are networks and Bluetooth devices (see the other files here), a sound server with two outputs and two microphones,
 and a battery with 80 percent. `fake_system.py <directory> battery <state> <percent> <present>`
 changes the battery later, with the states of UPower: 1 is charging, 2 is discharging.
 """
@@ -51,15 +51,18 @@ def main(directory, command):
         env = os.environ | {
             "DBUS_SYSTEM_BUS_ADDRESS": address,
             "WINUX_BACKLIGHT": str(directory / "backlight"),
+            "WINUX_RFKILL": str(directory / "rfkill"),
             "PULSE_SERVER": f"unix:{directory}/sound",
         }
-        sound = pathlib.Path(__file__).absolute().parent.parent / "scripts/test-sound-server.sh"
+        tests = pathlib.Path(__file__).absolute().parent
+        sound = tests.parent / "scripts/test-sound-server.sh"
         (directory / "sound").unlink(missing_ok=True)
         running.append(subprocess.Popen([sound, directory / "sound"]))
         session = "/org/freedesktop/login1/session/auto"
         for arguments in (
             ["--template", "upower"],
-            ["--template", str(pathlib.Path(__file__).absolute().parent / "fake_networkmanager.py")],
+            ["--template", str(tests / "fake_networkmanager.py")],
+            ["--template", str(tests / "fake_bluez.py")],
             ["org.freedesktop.login1", session, "org.freedesktop.login1.Session"],
         ):
             mock = [sys.executable, "-m", "dbusmock", "--system", *arguments]

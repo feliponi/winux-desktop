@@ -136,6 +136,11 @@ impl Winux {
                     self.stack.minimize(id);
                 }
             }
+            Action::ToggleStart => {
+                if let Some(ipc) = &mut self.ipc {
+                    ipc.send(winux_ipc::Event::ToggleStart);
+                }
+            }
             Action::Unminimize => {
                 self.clicked_layer = None;
                 self.stack.unminimize_last();
@@ -218,7 +223,13 @@ impl Winux {
             }
             return None;
         }
-        let id = self.window_under(location)?;
+        let Some(id) = self.window_under(location) else {
+            // The empty desktop: a menu that was open loses the keyboard.
+            if self.clicked_layer.take().is_some() {
+                self.sync_layout();
+            }
+            return None;
+        };
         self.activate_window(id);
         Some(id)
     }

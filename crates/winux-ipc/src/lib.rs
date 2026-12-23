@@ -1,0 +1,142 @@
+//! Messages from the compositor to the interface: one JSON object per line on a Unix socket.
+
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+/// Environment variable with the path of the socket, for programs started by the compositor.
+pub const SOCKET: &str = "WINUX_SOCKET";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum Event {
+    /// The key for the Start menu was pressed.
+    ToggleStart,
+}
+
+/// The compositor's end. Nothing here waits for the other side.
+pub struct Server {
+    path: PathBuf,
+    listener: UnixListener,
+    clients: Vec<UnixStream>,
+}
+
+impl Server {
+    /// Listens at `path`, which must belong to this session alone: a file left there is replaced.
+    pub fn bind(path: PathBuf) -> io::Result<Self> {
+        match fs::remove_file(&path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+        let listener = UnixListener::bind(&path)?;
+        listener.set_nonblocking(true)?;
+        Ok(Self { path, listener, clients: Vec::new() })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// For waiting until `accept` has something to do.
+    pub fn listener(&self) -> &UnixListener {
+        &self.listener
+    }
+
+    /// Takes in everyone who is waiting to connect.
+    pub fn accept(&mut self) {
+        while let Ok((client, _)) = self.listener.accept() {
+            if client.set_nonblocking(true).is_ok() {
+                self.clients.push(client);
+            }
+        }
+    }
+
+    /// Tells everyone. Those who left, or stopped reading long ago, are forgotten.
+    pub fn send(&mut self, event: Event) {
+        let mut line = serde_json::to_vec(&event).expect("events are plain data");
+        line.push(b'\n');
+        self.clients.retain_mut(|client| client.write_all(&line).is_ok());
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Connects to the compositor that started this program.
+pub fn connect() -> io::Result<UnixStream> {
+    let path = env::var_os(SOCKET)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{SOCKET} is not set")))?;
+    UnixStream::connect(path)
+}
+
+/// Reads events until the compositor ends. Lines that are not understood are errors, after which
+/// reading may go on.
+pub fn events(stream: UnixStream) -> impl Iterator<Item = io::Result<Event>> {
+    BufReader::new(stream).lines().map(|line| Ok(serde_json::from_str(&line?)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(name: &str) -> Server {
+        let file = format!("winux-ipc-{name}-{}.sock", std::process::id());
+        Server::bind(env::temp_dir().join(file)).unwrap()
+    }
+
+    #[test]
+    fn everyone_connected_gets_events() {
+        let mut server = server("events");
+        let clients = [(); 2].map(|()| UnixStream::connect(server.path()).unwrap());
+        server.accept();
+        server.send(Event::ToggleStart);
+        for client in clients {
+            assert_eq!(events(client).next().unwrap().unwrap(), Event::ToggleStart);
+        }
+    }
+
+    #[test]
+    fn those_who_leave_or_do_not_read_are_forgotten() {
+        let mut server = server("gone");
+        drop(UnixStream::connect(server.path()).unwrap());
+        let _silent = UnixStream::connect(server.path()).unwrap();
+        server.accept();
+        assert_eq!(server.clients.len(), 2);
+        server.send(Event::ToggleStart);
+        assert_eq!(server.clients.len(), 1);
+        for _ in 0..100_000 {
+            server.send(Event::ToggleStart);
+        }
+        assert!(server.clients.is_empty());
+    }
+
+    #[test]
+    fn unknown_events_do_not_end_the_connection() {
+        let (mut writer, reader) = UnixStream::pair().unwrap();
+        writer.write_all(b"{\"event\":\"new\"}\n{\"event\":\"toggle-start\"}\n").unwrap();
+        drop(writer);
+        let mut events = events(reader);
+        assert!(events.next().unwrap().is_err());
+        assert_eq!(events.next().unwrap().unwrap(), Event::ToggleStart);
+        assert!(events.next().is_none());
+    }
+
+    #[test]
+    fn the_socket_file_is_replaced_and_removed() {
+        let first = server("file");
+        let path = first.path().to_path_buf();
+        std::mem::forget(first);
+        let second = Server::bind(path.clone()).unwrap();
+        assert!(path.exists());
+        drop(second);
+        assert!(!path.exists());
+    }
+}

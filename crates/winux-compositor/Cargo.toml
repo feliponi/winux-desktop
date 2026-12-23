@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+winux-ipc = { path = "../winux-ipc" }
 winux-wm = { path = "../winux-wm" }
 smithay = { workspace = true, features = ["backend_winit", "wayland_frontend", "desktop", "xwayland"] }
 tracing = "0.1"

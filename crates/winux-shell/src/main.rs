@@ -3,6 +3,8 @@
 mod app;
 mod icons;
 mod layout;
+mod recent;
+mod start;
 mod style;
 mod taskbar;
 mod tasks;

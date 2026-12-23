@@ -11,15 +11,27 @@ use smithay::{
         compositor::with_states,
         shell::{
             wlr_layer::{
-                KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
-                WlrLayerShellHandler, WlrLayerShellState,
+                ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface,
+                LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
             },
             xdg::PopupSurface,
         },
     },
 };
 
-use crate::state::Winux;
+use crate::{handlers::compositor::has_buffer, state::Winux};
+
+/// Marks a menu that has been on screen, so that it gets the keyboard only once.
+struct Shown;
+
+/// Whether a surface is a menu such as Start: in front, able to use the keyboard, and without space
+/// reserved for it, unlike a panel. It gets the keyboard when it appears.
+pub fn is_menu(layer: &LayerSurface) -> bool {
+    let state = layer.cached_state();
+    matches!(state.layer, Layer::Top | Layer::Overlay)
+        && state.keyboard_interactivity == KeyboardInteractivity::OnDemand
+        && !matches!(state.exclusive_zone, ExclusiveZone::Exclusive(_))
+}
 
 impl WlrLayerShellHandler for Winux {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
@@ -77,6 +89,14 @@ impl Winux {
         });
         if !configured {
             layer.layer_surface().send_configure();
+        }
+        if has_buffer(surface) && is_menu(&layer) {
+            let first = with_states(surface, |states| {
+                states.data_map.insert_if_missing_threadsafe(|| Shown)
+            });
+            if first {
+                self.clicked_layer = Some(layer);
+            }
         }
         self.update_work_area();
         self.sync_keyboard_focus();

@@ -24,12 +24,17 @@ pub enum Action {
     Unminimize,
     FocusNext,
     Quit,
+    ToggleStart,
 }
 
 /// Finds the action for a key, given as the symbol it has without modifiers.
 ///
-/// The host desktop captures the Super key, so the nested compositor uses Alt+Shift.
+/// The host desktop captures the Super key, so the nested compositor uses Alt instead, and
+/// Alt+Shift for windows.
 pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
+    if mods == (Mods { alt: true, ..Mods::default() }) {
+        return (key == Keysym::s).then_some(Action::ToggleStart);
+    }
     if mods != (Mods { alt: true, shift: true, ctrl: false, logo: false }) {
         return None;
     }
@@ -78,5 +83,13 @@ mod tests {
             }
         }
         assert_eq!(action_for(ALT_SHIFT, Keysym::z), None);
+        assert_eq!(action_for(ALT_SHIFT, Keysym::s), None);
+        assert_eq!(action_for(Mods::default(), Keysym::s), None);
+    }
+
+    #[test]
+    fn alt_s_opens_start() {
+        let alt = Mods { alt: true, ..Mods::default() };
+        assert_eq!(action_for(alt, Keysym::s), Some(Action::ToggleStart));
     }
 }

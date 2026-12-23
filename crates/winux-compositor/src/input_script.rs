@@ -12,7 +12,7 @@ use smithay::{
 
 use crate::{
     focus::KeyboardFocus,
-    handlers::compositor::has_buffer,
+    handlers::{compositor::has_buffer, layer_shell::is_menu},
     input::{BTN_LEFT, BTN_RIGHT},
     state::Winux,
 };
@@ -91,6 +91,18 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
                 "j" => 36,
                 "n" => 49,
                 "m" => 50,
+                "a" => 30,
+                "l" => 38,
+                "s" => 31,
+                "f" => 33,
+                "o" => 24,
+                "t" => 20,
+                "esc" => 1,
+                "enter" => 28,
+                "up" => 103,
+                "left" => 105,
+                "right" => 106,
+                "down" => 108,
                 "f11" => 87,
                 _ => return None,
             };
@@ -119,13 +131,17 @@ impl Winux {
         match command {
             Command::Move(x, y) => self.on_pointer_motion((x, y).into(), time),
             Command::Button(button, state) => {
-                self.clicked_at = (state == ButtonState::Released).then(Instant::now);
+                // Some menus open on the press, others on the release.
+                if state == ButtonState::Pressed || self.input_at.is_some() {
+                    self.input_at = Some(Instant::now());
+                }
                 self.on_button(button, state, time);
             }
             Command::Key(keys, state) => {
                 keys.into_iter().for_each(|key| self.on_key(key, state, time));
             }
             Command::Tap(keys) => {
+                self.input_at = Some(Instant::now());
                 for &key in &keys {
                     self.on_key(key, KeyState::Pressed, time);
                 }
@@ -151,15 +167,20 @@ impl Winux {
         }
     }
 
-    /// Logs the time from the end of a click to the first frame that shows a menu of a panel.
+    /// Logs the time from a click or key to the first frame that shows a menu.
     pub fn log_menu_latency(&mut self) {
         let shown = layer_map_for_output(&self.output).layers().any(|layer| {
-            PopupManager::popups_for_surface(layer.wl_surface())
-                .any(|(popup, _)| has_buffer(popup.wl_surface()))
+            (is_menu(layer) && has_buffer(layer.wl_surface()))
+                || PopupManager::popups_for_surface(layer.wl_surface())
+                    .any(|(popup, _)| has_buffer(popup.wl_surface()))
         });
-        if shown && let Some(clicked) = self.clicked_at.take() {
-            tracing::info!("menu_ms={}", clicked.elapsed().as_millis());
+        if shown
+            && !self.menu_shown
+            && let Some(input) = self.input_at.take()
+        {
+            tracing::info!("menu_ms={}", input.elapsed().as_millis());
         }
+        self.menu_shown = shown;
     }
 
     /// Logs the visible windows from bottom to top.

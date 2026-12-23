@@ -4,7 +4,7 @@ A lightweight, Windows 11-inspired desktop environment for Linux, written in Rus
 distribution: the goal is to install it next to GNOME or KDE and pick it at login.
 
 **Status: proof of concept.** There is a window manager that runs inside a window of your current
-desktop. The taskbar is being written; there is no Start menu or login session yet.
+desktop, with a wallpaper, a taskbar and a Start menu. There is no login session yet.
 [Where the work stands](docs/STATUS.md) says how to continue. See
 [the architecture and roadmap](docs/phase-0-architecture.md) and
 [the Phase 1 results](docs/phase-1-results.md).
@@ -37,6 +37,7 @@ Set `RUST_LOG=debug` for more output.
 
 | Keys | Action |
 |---|---|
+| Alt+S | Open or close the Start menu |
 | Alt + left drag | Move the window |
 | Alt + right drag | Resize from the nearest corner |
 | Alt+Shift+M | Maximize or restore |

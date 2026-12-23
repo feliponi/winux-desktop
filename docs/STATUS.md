@@ -1,7 +1,7 @@
 # Where the work stands
 
-Paused on 2026-12-22, in Phase 2, on branch `phase-2-shell`. `main` holds Phase 1, finished and
-reviewed. The plan being followed is
+Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. `main` holds Phase 1 and steps 1 to 6
+of Phase 2. The plan being followed is
 [Phase 2](superpowers/plans/2026-12-22-phase-2-shell.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -14,46 +14,43 @@ reviewed. The plan being followed is
 | 3. `winux-apps`: `.desktop` files, icons, search, launching | Done, tested |
 | 4. `winux-config`: settings file | Done, tested |
 | 5. `winux-shell`: wallpaper, animation measurement | Done; its tests passed before step 6 changed the same program |
-| 6. Taskbar | **In progress**, see below |
-| 7. Start menu | Not started; the button only writes a log line |
+| 6. Taskbar | Done, tested; two tests still to be repeated on the MacBook, see below |
+| 7. Start menu | Done, tested |
 | 8. Window switcher | Not started |
 | 9. Several monitors (`--outputs 2`) | Not started; the shell already opens one taskbar per screen |
 | 10. Crash test, measurements, documentation, independent review | Not started |
 
-### Step 6, the exact point
+### Session tests
 
-The taskbar compiles and appears, with icons, the active marker and the clock. Unit tests of
-`winux-shell` pass (11). `scripts/check.sh` passes. Session tests in `scripts/smoke.sh`:
-
-all 45 pass on Ubuntu 26.04 under WSL (2026-12-23), including `case_taskbar_click` and
-`case_taskbar_menu`, which failed on the MacBook. **They have not been run on the MacBook again.**
+All 47 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+`case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
+the MacBook again.**
 
 The shell learned of open windows late because the wallpaper was drawn on the thread that receives
 Wayland events. It now has a thread of its own (`case_taskbar_slow_wallpaper` checks this). With about
 a quarter of a processor core, windows are listed after 0.6-1.3 s instead of 1.5-2.5 s. The rest is
 probably the start of the GPU renderer. The number of icons made no difference: 150 were as fast as 2.
 
-`menu_ms` in the logs counts from releasing the button, but the taskbar's menus open on pressing it, so
-the number means nothing for them.
+The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: run the two tests on the MacBook if it is at hand, then go on with step 7.
+Next: run the two tests on the MacBook if it is at hand, then go on with step 8.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
 ## Design for the remaining steps
 
-- **Start key and switcher:** a new crate `winux-ipc` with a Unix socket and JSON lines, as in the
-  architecture. The compositor owns the keys (Alt+S for Start, Alt+Q for the switcher while nested) and
-  the order of use, so switching works even if the shell is not running. The shell only draws.
-- **Start menu:** a layer surface with on-demand keyboard focus. The compositor gives the keyboard to
-  such a surface when it appears, and the menu closes when it loses the keyboard. The taskbar never
-  takes the keyboard, so its Start button can close the menu.
-- **Recent programs:** kept in `$XDG_STATE_HOME/winux/`.
+- **Switcher:** the compositor owns the key (Alt+Q while nested) and the order of use, so switching
+  works even if the shell is not running. The shell only draws. Messages go through `winux-ipc`, which
+  so far carries only the Start key, from the compositor to the shell.
 - **Shell crash:** programs run in their own process group and survive. Something has to restart the
   shell; `winux-session` is planned for Phase 5, so for now a loop in a script is enough.
 
 ## Decisions made on the way
 
+- **Menus and the keyboard:** a layer surface in front that can use the keyboard and reserves no space
+  is taken for a menu, and gets the keyboard when it appears. The Start menu closes when it loses it.
+- **Recent programs** are kept in `$XDG_STATE_HOME/winux/recent`, including those started from the
+  taskbar. Pinned programs are the same in the taskbar and the Start menu.
 - **The shell draws with the GPU (Iced with wgpu).** Moving the whole menu at 2560x1600, scale 1.5,
   took 33 ms per frame on the CPU, over the 16 ms limit, and 8 ms on the GPU. It is expected to cost
   about 115 MiB more, by the Phase 1 numbers; confirm the 300 MiB limit in step 10. The architecture

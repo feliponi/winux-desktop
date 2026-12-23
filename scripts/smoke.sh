@@ -8,7 +8,7 @@ BIN=${WINUX_BIN:-$LOGS/winux-compositor}
 mkdir -p "$LOGS"
 # The Python of the system has the modules for the fake services; an active virtual environment does not.
 export PATH=/usr/bin:$PATH
-[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings || exit 1
+[ -n "${WINUX_BIN:-}" ] || cargo build -q -p winux-compositor --features test-input --bin winux-compositor --examples && cargo build -q -p winux-shell -p winux-settings -p winux-ai || exit 1
 # A copy, because any other `cargo build` replaces the original with one that lacks --input-script.
 [ -n "${WINUX_BIN:-}" ] || cp --remove-destination target/debug/winux-compositor "$BIN" || exit 1
 # Download it before several cases need it at once.
@@ -1228,6 +1228,101 @@ case_title_bar_fullscreen() {
     [ "$(grep -o 'layout.*' "$1" | grep -o 'bar=[a-z]*' | paste -sd' ')" = "bar=true bar=false bar=true" ] || { echo "wrong title bars"; return 1; }
     layout "$1" 1 && local h0=$h && layout "$1" 2 && expect "the whole screen" '[ $h = 800 ]' &&
         layout "$1" 3 && expect "the old size" "[ \$h = $h0 ]"
+}
+
+# weather_shell <log> <settings>: the interface with a weather service of our own and an empty cache.
+weather_shell() {
+    local dir=${1%.log}.config; rm -rf "$dir/cache"; mkdir -p "$dir/cache"
+    echo "python3 tests/fake_weather.py ${1%.log}.weather env XDG_CACHE_HOME=$PWD/target/smoke/$(basename "$dir")/cache $(shell_with "$1" "$2")"
+}
+# type_text <time> <text>: one key every 40 ms.
+type_text() {
+    local time=$1 text=$2 i key
+    for ((i = 0; i < ${#text}; i++)); do
+        key=${text:i:1}; [ "$key" != " " ] || key=space
+        echo "$((time + i * 40)) key $key"
+    done
+}
+
+# A forecast in the Start menu. The city is asked for once, and the second time no connection is needed.
+case_weather() {
+    run "$1" --command "$(weather_shell "$1" "$PINNED") & exec foot" --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather this week')
+3500 screenshot target/smoke/case_weather_offer.ppm
+3600 key enter
+$(type_text 5000 nowhere)
+5400 key enter
+6000 screenshot target/smoke/case_weather_nowhere.ppm
+7000 key ctrl+a
+$(type_text 7100 lisboa)
+7500 key enter
+8300 screenshot target/smoke/case_weather.ppm
+9300 key esc
+9600 key alt+s
+$(type_text 10200 'tempo')
+10500 key enter
+11300 screenshot target/smoke/case_weather_again.ppm
+12300 key esc
+12600 state")" || return 1
+    local asked; asked=$(paste -sd' ' "${1%.log}.weather")
+    [ "$asked" = "/v1/search nowhere /v1/search lisboa /v1/forecast 38.72 /v1/search lisboa /v1/forecast 38.72" ] || { echo "asked: $asked"; return 1; }
+    grep -q 'city = "lisboa"' "${1%.log}.config/winux/config.toml" || { echo "the city was not saved"; return 1; }
+    [ "$(grep -o 'weather answer=.*' "$1" | paste -sd' ')" = "weather answer=Err(Place) weather answer=Ok(14) weather answer=Ok(14)" ] || { echo "$(grep -o 'weather answer=.*' "$1" | paste -sd' ')"; return 1; }
+    ! grep -qi lisboa "$1" || { echo "the city is in the log"; return 1; }
+}
+
+# Asking again needs no connection. Escape ends a search that takes long, and programs are still found.
+case_weather_cancel() {
+    run "$1" --command "$(weather_shell "$1" "$PINNED
+weather.city = \"slow\"") & exec foot" --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather in porto')
+3300 key enter
+4000 key esc
+4300 key alt+s
+$(type_text 4900 'weather in porto')
+5600 key enter
+6300 key esc
+6600 key alt+s
+$(type_text 7200 'weather')
+7600 screenshot target/smoke/case_weather_cancel.ppm
+$(click 7650 '640 130')
+8400 key esc
+8700 key alt+s
+$(type_text 9300 alac)
+9700 key enter
+11000 state")" || return 1
+    local asked; asked=$(paste -sd' ' "${1%.log}.weather")
+    [ "$asked" = "/v1/search porto /v1/forecast 38.72 /v1/search slow cancelled" ] || { echo "asked: $asked"; return 1; }
+    has "$1" "window mapped app_id=Alacritty"
+}
+
+case_weather_offline() {
+    run "$1" --command "WINUX_WEATHER_URL=http://127.0.0.1:1 XDG_CACHE_HOME=$LOGS/no-cache $(shell_with "$1" "$PINNED") & exec foot" \
+        --input-script "$(script "$1" \
+"2000 key alt+s
+$(type_text 2600 'weather in porto')
+3400 key enter
+4200 screenshot target/smoke/case_weather_offline.ppm")" || return 1
+    has "$1" "weather answer=Err(Offline)"
+}
+
+# The city in the settings application, which the Start menu then uses without asking.
+case_weather_settings() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
+    run "$1" --command "$(weather_shell "$1" "$PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings" --input-script "$(script "$1" \
+"$(click 2500 '100 192')
+$(click 3000 '400 126')
+$(type_text 3400 braga)
+3800 key enter
+4500 screenshot target/smoke/case_weather_settings.ppm
+4600 key alt+s
+$(type_text 5200 weather)
+5700 key enter
+6700 screenshot target/smoke/case_weather_settings_start.ppm")" || return 1
+    grep -q 'city = "braga"' "$dir/winux/config.toml" || { echo "the file: $(cat "$dir/winux/config.toml")"; return 1; }
+    [ "$(paste -sd' ' "${1%.log}.weather")" = "/v1/search braga /v1/forecast 38.72" ] || { echo "asked: $(paste -sd' ' "${1%.log}.weather")"; return 1; }
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

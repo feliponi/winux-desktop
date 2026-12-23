@@ -23,6 +23,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub struct Config {
     pub wallpaper: Wallpaper,
     pub taskbar: Taskbar,
+    pub weather: Weather,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -63,6 +64,13 @@ pub enum Alignment {
     #[default]
     Center,
     Left,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Weather {
+    /// For forecasts when no other city is named, such as `Lisboa` or `Lisbon, Portugal`.
+    pub city: Option<String>,
 }
 
 /// Red, green and blue; written as `#rrggbb`.
@@ -157,6 +165,14 @@ pub fn save_wallpaper(path: &Path, wallpaper: &Wallpaper) -> Result<()> {
             }
         }
         set(table, "color", format!("#{red:02x}{green:02x}{blue:02x}"));
+    })
+}
+
+/// An empty name removes it.
+pub fn save_city(path: &Path, city: &str) -> Result<()> {
+    edit(path, "weather", |weather, _| match city.trim() {
+        "" => drop(weather.remove("city")),
+        city => set(weather, "city", city),
     })
 }
 

@@ -78,15 +78,17 @@ pub enum Page {
     Taskbar,
     Sound,
     Network,
+    Weather,
     About,
 }
 
 /// With their titles, and their names on the command line.
-const PAGES: [(Page, &str, &str); 5] = [
+const PAGES: [(Page, &str, &str); 6] = [
     (Page::Wallpaper, "Wallpaper", "wallpaper"),
     (Page::Taskbar, "Taskbar", "taskbar"),
     (Page::Sound, "Sound", "sound"),
     (Page::Network, "Network", "network"),
+    (Page::Weather, "Weather", "weather"),
     (Page::About, "About", "about"),
 ];
 
@@ -105,6 +107,8 @@ pub struct Settings {
     pictures: Vec<(PathBuf, image::Handle)>,
     /// The path that is being typed.
     typed: String,
+    /// The same for the city of the weather, if it was changed.
+    city: Option<String>,
     facts: Vec<(&'static str, String)>,
 }
 
@@ -123,6 +127,8 @@ pub enum Message {
     Color(Color),
     Typed(String),
     SubmitPath,
+    City(String),
+    SubmitCity,
     Align(winux_config::Alignment),
     Unpin(String),
     Sound(sound::Request),
@@ -184,6 +190,7 @@ impl Settings {
             apps: Vec::new(),
             pictures: Vec::new(),
             typed: String::new(),
+            city: None,
             facts: about::facts(),
         };
         settings.scan();
@@ -262,6 +269,12 @@ impl Settings {
                 };
                 if !typed.is_empty() {
                     return self.update(Message::Image(path));
+                }
+            }
+            Message::City(city) => self.city = Some(city),
+            Message::SubmitCity => {
+                if let Some(city) = self.city.take() {
+                    self.save(|path| winux_config::save_city(path, &city));
                 }
             }
             Message::Align(alignment) => {

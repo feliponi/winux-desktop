@@ -34,7 +34,7 @@ Simulated with `apt-get -s`:
 `libgbm-dev` is needed only to run on real hardware (DRM/KMS). Phase 1 therefore starts with the
 nested set, and the graphics upgrade becomes a separate decision.
 
-Nested set: `rustup pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold weston foot`
+Nested set: `rustup cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold weston foot`
 
 ## 2. Ecosystem
 
@@ -82,7 +82,7 @@ winux-session            starts and supervises the processes below
  '- winux-settings       Iced: ordinary application, runs only while open
 ```
 
-A fourth process, `winux-ai`, is planned for [Winux AI](winux-ai.md#2-architecture-planned). Neither
+A fourth process, `winux-ai`, so far only fetches weather forecasts when asked. More is planned for [Winux AI](winux-ai.md#2-architecture-planned). Neither
 inference nor orchestration of agents runs in the compositor or the shell.
 
 - **One shell process, not one per component.** Each Iced process carries its own renderer, fonts and
@@ -99,6 +99,8 @@ crates/
   winux-compositor/    binary
   winux-shell/         binary; the only crate using iced_exwlshell
   winux-settings/      binary (Phase 3)
+  winux-ai/            binary; carries out one request and ends; the only crate that uses the internet
+  winux-assistant/     pure logic: what a request in words asks for
   winux-session/       binary (Phase 5)
   winux-wm/            pure logic: layout, snapping, focus order; no Smithay types
   winux-config/        typed TOML configuration, live reload

@@ -1,6 +1,7 @@
 # Winux AI: native computer use
 
-Status: **planned. Nothing described here is implemented**, and the desktop has no AI, no automation of
+Status: **planned**. Only one small part exists: forecasts of the weather in Start, recognized by fixed rules, see
+[their description](STATUS.md#weather-forecast). Nothing else described here is implemented, and the desktop has no AI, no automation of
 programs, no voice and no agents today. Added to the roadmap on 2026-12-23. This is the main specification
 of the initiative. The phases of the desktop itself stay in
 [the architecture](phase-0-architecture.md#5-roadmap) and are not changed by it.

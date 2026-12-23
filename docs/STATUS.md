@@ -57,11 +57,33 @@ After them, in this order. This is a proposal:
 3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 
-Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23: planned, nothing implemented. Its
+Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23. Its
 first stage, AI-01, finds out whether small local models are good and fast enough; it has begun, see
-[its results](winux-ai-results.md).
+[its results](winux-ai-results.md). A first small part exists, on branch `weather`, without any model:
+the [weather forecast](#weather-forecast).
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
+
+## Weather forecast
+
+The [plan](superpowers/plans/2026-12-23-weather.md) (in Portuguese) was approved on 2026-12-23. Write "weather
+for the weekend" or "previsão do tempo em Lisboa" in Start and press Enter.
+
+- `winux-assistant` recognizes the request with fixed rules, in English and Portuguese. Every word has to make
+  sense in it; anything else stays a search for programs.
+- Nothing is sent while typing. Enter starts `winux-ai`, which asks Open-Meteo, prints the answer and ends, after
+  10 seconds at most. The interface itself has no code for the network. Escape ends the search.
+- The name of the city goes to Open-Meteo, and nothing else that we know of the user; as any server, it sees the
+  internet address. The location is never guessed. The city is in the settings (`weather.city`), and Start
+  asks for it the first time. The logs do not name it.
+- Answers are kept for an hour in `~/.cache/winux/weather.json`, readable only by the user.
+- `ureq` with `rustls` was added for this (MIT or Apache-2.0). Its cryptography needs `cmake` to build.
+  With `ring` instead, the program would be 4.9 MB and not 7.1 MB, but `rustls` advises against that.
+- Open-Meteo is free for non-commercial use only, and has to be named beside its data. A commercial Winux needs
+  another service or a contract; only `open_meteo.rs` knows about it.
+
+Known gaps: only degrees Celsius; two times in one request ("today and tomorrow") are not understood; of several
+places with the same name the largest is taken unless the country or region is added, as in "Lisbon, Portugal".
 
 ## Phase 3, part A
 
@@ -175,7 +197,7 @@ WSLg. Development so far was on Ubuntu 26.04 under GNOME.
 1. Clone inside the Linux file system (`~/`), not under `/mnt/c`, which is much slower to build on.
 2. Install Rust from [rustup](https://rustup.rs); `rust-toolchain.toml` selects the version. Then:
 
-       sudo apt install pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
+       sudo apt install cmake pkg-config libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libpulse-dev mold xwayland foot \
            alacritty python3-tk
 
 3. Check that a window appears with plain `foot`, then `cargo run -- --command foot`.

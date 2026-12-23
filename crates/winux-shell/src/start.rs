@@ -15,6 +15,7 @@ use winux_ui::style;
 
 use crate::{
     app::{Bar, Message, Shell},
+    assistant::Request,
     layout::BAR,
 };
 
@@ -38,6 +39,8 @@ pub struct Start {
     pub bar: Id,
     height: f32,
     pub query: String,
+    /// What the query asks for, if it is more than a search.
+    pub question: Option<Request>,
     /// Position in all sections together, chosen with the keys.
     pub selected: Option<usize>,
     /// How far the list is scrolled.
@@ -138,6 +141,7 @@ impl Start {
             bar: bar.id,
             height: SIZE.1.min(free).max(200.0),
             query: String::new(),
+            question: None,
             selected: None,
             scroll: 0.0,
         }
@@ -162,7 +166,17 @@ impl Start {
     }
 
     pub fn list_height(&self) -> f32 {
-        self.height - 2.0 * PADDING - FIELD - PADDING / 2.0
+        let question = self.question.as_ref().map_or(0.0, |it| it.height() + PADDING / 2.0);
+        self.height - 2.0 * PADDING - FIELD - PADDING / 2.0 - question
+    }
+
+    pub fn is_asking(&self) -> bool {
+        self.question.as_ref().is_some_and(Request::is_asking)
+    }
+
+    /// Whether Enter is for the request and not for a program.
+    pub fn asks_next(&self) -> bool {
+        self.question.is_some() && (self.selected.is_none() || self.is_asking())
     }
 }
 
@@ -176,6 +190,7 @@ impl Shell {
             text_input("Search for apps", &start.query)
                 .id(SEARCH)
                 .on_input(Message::Search)
+                .on_submit(Message::Key(start.id, Named::Enter))
                 .padding(Padding::ZERO.horizontal(12.0).vertical((FIELD - 20.0) / 2.0))
                 .line_height(iced::Pixels(20.0))
                 .style(style::field),
@@ -185,6 +200,10 @@ impl Shell {
         let mut next = 0;
         let mut list = column![];
         for section in self.start_sections(&start.query) {
+            // Below an answer, it is of no interest that no program was found.
+            if start.question.is_some() && section.apps.is_empty() {
+                continue;
+            }
             let title = text(section.title).size(14);
             list = list.push(container(title).height(TITLE).center_y(TITLE));
             for apps in section.apps.chunks(section.columns) {
@@ -205,7 +224,9 @@ impl Shell {
             .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
             .width(Length::Fill)
             .height(Length::Fill);
-        container(column![search, list].spacing(PADDING / 2.0))
+        let question =
+            start.question.as_ref().map(|question| question.view(&self.skies, start.asks_next()));
+        container(column![search].push(question).push(list).spacing(PADDING / 2.0))
             .padding(PADDING)
             .style(style::menu)
             .width(Length::Fill)

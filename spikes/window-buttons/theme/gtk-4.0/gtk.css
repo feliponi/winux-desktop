@@ -1,0 +1,12 @@
+/* Window buttons in the style of Winux. A throwaway test. */
+windowcontrols { border-spacing: 0; }
+windowcontrols.end:not(.empty) { margin: -6px -7px -6px 6px; }
+windowcontrols > button {
+  min-width: 46px; min-height: 32px; margin: 0; padding: 0;
+  border: none; border-radius: 0; box-shadow: none;
+}
+windowcontrols > button image { -gtk-icon-size: 16px; padding: 0; background: none; box-shadow: none; }
+windowcontrols > button:hover { background-color: alpha(currentColor, 0.08); }
+windowcontrols > button:active { background-color: alpha(currentColor, 0.05); }
+windowcontrols > button.close:hover { background-color: #c42b1c; color: white; }
+windowcontrols > button.close:active { background-color: #c83c31; color: white; }

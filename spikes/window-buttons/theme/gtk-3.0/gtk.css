@@ -1,0 +1,11 @@
+/* Window buttons in the style of Winux. A throwaway test. */
+
+button.titlebutton:not(.appmenu) {
+  min-width: 46px; min-height: 32px; margin: 0; padding: 0;
+  border: none; border-radius: 0; box-shadow: none;
+}
+button.titlebutton:not(.appmenu) image { padding: 0; background: none; box-shadow: none; }
+button.titlebutton:not(.appmenu):hover { background-color: alpha(currentColor, 0.08); }
+button.titlebutton:not(.appmenu):active { background-color: alpha(currentColor, 0.05); }
+button.titlebutton:not(.appmenu).close:hover { background-color: #c42b1c; color: white; }
+button.titlebutton:not(.appmenu).close:active { background-color: #c83c31; color: white; }

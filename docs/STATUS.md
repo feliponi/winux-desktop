@@ -35,6 +35,9 @@ The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software 
 
 ## What comes next
 
+The checks on the MacBook have begun; item 1 of the list is done. In between, a plan for
+[window frames](superpowers/plans/2026-12-23-window-frames.md) (in Portuguese) awaits approval.
+
 In this order. The first was agreed on 2026-12-23, the rest is the proposal:
 
 1. The checks on the MacBook Air with Ubuntu, in [the Phase 3 results](phase-3-results.md#to-check-on-the-macbook).

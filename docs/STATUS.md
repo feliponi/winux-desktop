@@ -1,6 +1,6 @@
 # Where the work stands
 
-Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. `main` holds Phase 1 and steps 1 to 6
+Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. `main` holds Phase 1 and steps 1 to 7
 of Phase 2. The plan being followed is
 [Phase 2](superpowers/plans/2026-12-22-phase-2-shell.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).

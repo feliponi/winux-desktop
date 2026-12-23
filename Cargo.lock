@@ -5016,6 +5016,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "winux-apps",
+ "winux-config",
  "winux-ipc",
  "winux-wm",
 ]

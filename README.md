@@ -81,6 +81,7 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
 - [ ] Lock screen and screen sharing
+- [ ] A few desktop widgets: weather, processor and memory
 - [ ] [Winux AI](docs/winux-ai.md): interact with the desktop in natural language through native, local-first AI agents (planned)
 
 ## Contributing

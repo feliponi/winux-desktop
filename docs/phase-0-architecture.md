@@ -116,7 +116,8 @@ without a display. Crates are created in the phase that needs them.
 ### Rendering on this GPU
 
 - Compositor: GLES, damage tracking, no redraw when idle, direct scanout for full-screen windows.
-- Mica effect: blur the wallpaper **once** and cache it. No live blur by default.
+- Transparency (`appearance.transparency`) lets shine through what is behind, without blur. Mica effect, not built: blur the
+  wallpaper **once** and cache it. No live blur by default.
 - Shell: Iced with its GPU renderer (wgpu). [Phase 1](phase-1-results.md) chose the CPU renderer, but in
   Phase 2 moving a whole menu took it 33 ms per frame at 2560x1600, against 8 ms on the GPU.
 
@@ -170,7 +171,14 @@ monitors, Alt+Tab. *Exit:* all applications named in the brief launch and are co
 settings, first settings pages, polkit agent, portals, lock and idle. *Exit:* a full working day without
 returning to GNOME.
 
-**Phase 4: Windows 11 experience.** Snap layouts, workspaces, system tray, calendar, themes, desktop icons.
+**Phase 4: Windows 11 experience.** Snap layouts, workspaces, system tray, calendar, themes, desktop icons, a few
+widgets.
+
+*Widgets*, requested on 2026-12-23: small transparent displays on the wallpaper. Only a few of our own (weather, processor,
+memory), each switched on in the settings; no framework and no store. Limits: the weather widget may only ask the
+service while it is switched on, and the figures must not break the goal of 0.5% processor use at rest. Before building,
+try whether existing programs such as Conky or eww already work: Winux offers the protocol they use for this
+(`wlr-layer-shell`), but none was tested.
 
 **Winux AI: native computer use.** Requested on 2026-12-23. A native part of Winux, not a separate program:
 the user asks in their own words, and local agents under one orchestrator work with them on the desktop, visibly and

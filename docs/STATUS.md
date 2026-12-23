@@ -62,6 +62,8 @@ first stage, AI-01, finds out whether small local models are good and fast enoug
 [its results](winux-ai-results.md). A first small part exists, on branch `weather`, without any model:
 the [weather forecast](#weather-forecast).
 
+A few [widgets for the desktop](phase-0-architecture.md#5-roadmap) were requested on 2026-12-23, for Phase 4.
+
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.
 
 ## Weather forecast
@@ -84,6 +86,18 @@ for the weekend" or "previsão do tempo em Lisboa" in Start and press Enter.
 
 Known gaps: only degrees Celsius; two times in one request ("today and tomorrow") are not understood; of several
 places with the same name the largest is taken unless the country or region is added, as in "Lisbon, Portugal".
+
+## Transparency
+
+*Settings → Appearance* switches it (`appearance.transparency`, on by default). It applies at once to the taskbar, Start,
+menus, banners and the title bars that we draw, and to that of the settings application. The compositor reads the
+settings file for this, too. Programs that draw their own title bar, such as Chrome, are not affected.
+
+There is no blur: over a window with text, that text can be seen faintly behind menus and title bars. That is
+why those are less transparent than the taskbar, which has only the wallpaper behind it. The colors are corrected for
+the GPU renderer; with software rendering the surfaces are slightly darker.
+
+Session tests run without transparency (`--config`, only in test builds), except `case_transparency`.
 
 ## Phase 3, part A
 

@@ -21,9 +21,23 @@ pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub appearance: Appearance,
     pub wallpaper: Wallpaper,
     pub taskbar: Taskbar,
     pub weather: Weather,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    /// Lets what is behind the taskbar, menus and title bars shine through.
+    pub transparency: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self { transparency: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -166,6 +180,10 @@ pub fn save_wallpaper(path: &Path, wallpaper: &Wallpaper) -> Result<()> {
         }
         set(table, "color", format!("#{red:02x}{green:02x}{blue:02x}"));
     })
+}
+
+pub fn save_transparency(path: &Path, on: bool) -> Result<()> {
+    edit(path, "appearance", |appearance, _| set(appearance, "transparency", on))
 }
 
 /// An empty name removes it.

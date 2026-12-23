@@ -28,7 +28,7 @@ use winux_system::{
     sound::{Kind, Request, Sound},
 };
 
-use winux_ui::{network::NetworkView, sound::SoundView};
+use winux_ui::{network::NetworkView, sound::SoundView, style};
 
 use crate::{
     assistant::{self, Next, Request as Question, Skies},
@@ -68,6 +68,8 @@ pub struct Shell {
     pub brightness: Option<u8>,
     pub symbols: Symbols,
     pub skies: Skies,
+    /// Tells the styles whether surfaces are transparent.
+    pub theme: iced::Theme,
     pub quick_menu: Option<QuickMenu>,
     pub notifications: Notifications,
     pub bluetooth: Option<BluetoothView>,
@@ -160,6 +162,7 @@ impl Shell {
     ) -> (Self, Task<Message>) {
         let recent_path = recent::default_path();
         let shell = Self {
+            theme: style::theme(config.appearance.transparency),
             config,
             config_path,
             control,
@@ -251,6 +254,7 @@ impl Shell {
             Message::Config(config) => {
                 tracing::info!("the settings have changed");
                 let old = std::mem::replace(&mut self.config, config);
+                self.theme = style::theme(self.config.appearance.transparency);
                 if old.wallpaper != self.config.wallpaper {
                     self.control.set_wallpaper(self.config.wallpaper.clone());
                 }

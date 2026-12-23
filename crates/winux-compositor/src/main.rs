@@ -73,6 +73,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.script = Some(input_script::parse(&std::fs::read_to_string(path)?)?);
         state.scripted = true;
     }
+    let settings = winux_config::default_path();
+    #[cfg(feature = "test-input")]
+    let settings = args.config.clone().or(settings);
+    if let Some(path) = settings {
+        state.follow_settings(path);
+    }
     // The command may be an X11 application, so it waits until Xwayland is ready or has failed.
     state.startup_command = args.command;
     if args.xwayland {

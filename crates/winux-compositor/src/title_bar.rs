@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -19,8 +20,10 @@ use smithay::{
         },
     },
     input::pointer::{CursorIcon, GrabStartData},
+    reexports::calloop::channel,
     utils::{Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Size, Transform},
 };
+use winux_config::Config;
 use winux_wm::{Button, Frame, Part, Rect, WindowId, WindowStack};
 
 use crate::{
@@ -40,6 +43,9 @@ const CLOSE_PRESSED: [f32; 4] = opaque(0xc8, 0x3c, 0x31);
 const HOVERED: [f32; 4] = [0.0, 0.0, 0.0, 0.08];
 const PRESSED: [f32; 4] = [0.0, 0.0, 0.0, 0.14];
 
+/// How much of a title bar is left when what is behind it shines through.
+const OPACITY: f32 = 0.84;
+
 const SYMBOL: i32 = 16;
 /// The longest title that is drawn, however wide the window is.
 const WIDEST_TITLE: i32 = 800;
@@ -49,6 +55,11 @@ const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
 const fn opaque(red: u8, green: u8, blue: u8) -> [f32; 4] {
     [red as f32 / 255.0, green as f32 / 255.0, blue as f32 / 255.0, 1.0]
+}
+
+/// Colors with transparency are multiplied by it, as the renderer expects.
+fn translucent([red, green, blue, _]: [f32; 4]) -> [f32; 4] {
+    [red * OPACITY, green * OPACITY, blue * OPACITY, OPACITY]
 }
 
 /// The drawing of one title bar.
@@ -67,6 +78,7 @@ pub struct TitleBar {
 pub struct TitleBars {
     painter: Option<Painter>,
     symbols: Option<Symbols>,
+    transparent: bool,
     hovered: Option<(WindowId, Part)>,
     /// The button that was pressed and not yet released.
     pressed: Option<(WindowId, Button)>,
@@ -172,6 +184,7 @@ impl Scene<'_> {
             }
         }
         let color = if bar.active { ACTIVE } else { INACTIVE };
+        let color = if self.bars.transparent { translucent(color) } else { color };
         elements.push(self.fill(bar.id.as_ref()?, bar.commit, frame.title_bar(), color));
         Some(elements)
     }
@@ -230,6 +243,39 @@ impl Scene<'_> {
 }
 
 impl Winux {
+    /// Uses the settings of the user, now and after each change.
+    pub fn follow_settings(&mut self, path: PathBuf) {
+        let config = Config::load_or_default(&path);
+        self.set_transparency(config.appearance.transparency);
+        let (sender, receiver) = channel::channel();
+        let watching = winux_config::watch(path, config, move |config| {
+            let _ = sender.send(config.appearance.transparency);
+        });
+        if let Err(err) = watching {
+            tracing::warn!("changes of the settings need a restart: {err}");
+            return;
+        }
+        let source = self.loop_handle.insert_source(receiver, |event, _, state| {
+            if let channel::Event::Msg(on) = event {
+                state.set_transparency(on);
+            }
+        });
+        if let Err(err) = source {
+            tracing::warn!("changes of the settings need a restart: {err}");
+        }
+    }
+
+    fn set_transparency(&mut self, on: bool) {
+        if self.title_bars.transparent == on {
+            return;
+        }
+        self.title_bars.transparent = on;
+        for managed in self.windows.values_mut() {
+            managed.title_bar.commit.increment();
+        }
+        self.queue_redraw();
+    }
+
     /// Prepares the title bars for drawing. Titles follow a little later from the painter.
     pub fn sync_title_bars(&mut self) {
         let focused = self.stack.focused();

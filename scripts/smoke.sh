@@ -18,12 +18,16 @@ export NO_COLOR=1 RUST_LOG=${RUST_LOG:-warn,winux_compositor=debug}
 # run <log> <args...>: runs the compositor and fails unless it exits cleanly.
 # Runs last 4 s, or 3 s longer than the input script, unless --exit-after says otherwise.
 # Rendering errors fail every case.
+OPAQUE='appearance.transparency = false'
 run() {
     local log=$1 seconds=4; shift
     if [[ " $* " == *" --input-script "* ]]; then
         seconds=$(($(tail -n1 "${log%.log}.input" | cut -d' ' -f1) / 1000 + 4))
     fi
-    timeout -k 2 25 "$BIN" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
+    # Colors are checked without transparency, except where it is what is tested.
+    local config=${log%.log}.config/winux/config.toml
+    [ -e "$config" ] || { mkdir -p "$(dirname "$config")"; echo "$OPAQUE" >"$config"; }
+    timeout -k 2 25 "$BIN" --config "$config" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
     # The compositor ends with "frames=". After that, programs that lost it may complain.
     [ -n "${ALLOW_ERRORS:-}" ] || ! sed '/winux_compositor: frames=/q' "$log" | grep -E 'ERROR|could not draw' | tail -n1 | grep .
 }
@@ -55,7 +59,9 @@ expect() { if ! eval "$2"; then echo "expected $1; got x=$x y=$y w=$w h=$h maxim
 shell_with() {
     local system="env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     [ -z "${3:-}" ] || system="python3 tests/fake_system.py ${1%.log}.system env"
-    local dir=${1%.log}.config; mkdir -p "$dir/winux"; printf '%s\n' "$2" >"$dir/winux/config.toml"
+    local dir=${1%.log}.config text=$2; mkdir -p "$dir/winux"
+    [[ "$text" == *transparency* ]] || text="$OPAQUE"$'\n'"$text"
+    printf '%s\n' "$text" >"$dir/winux/config.toml"
     echo "$system RUST_LOG=warn,sctk_adwaita=off,winux_shell=debug XDG_CONFIG_HOME=$dir XDG_STATE_HOME=$dir target/debug/winux-shell"
 }
 
@@ -514,10 +520,10 @@ $PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$d
 $(click 2600 '270 285')
 3600 screenshot target/smoke/case_settings_picture.ppm
 $(click 3700 '452 131')
-4700 screenshot target/smoke/case_settings_color.ppm
-$(click 4800 '100 90')
-$(click 5200 '300 168')
-6000 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
+6200 screenshot target/smoke/case_settings_color.ppm
+$(click 6300 '100 90')
+$(click 6700 '300 168')
+7500 screenshot target/smoke/case_settings_taskbar.ppm")" || return 1
     local colors; colors=$(for name in "" _picture _color; do pixel target/smoke/case_settings$name.ppm 1270 10; done | paste -sd' ')
     [[ "$colors" =~ ^2[0-9a-f]{5}\ c02020\ [ab][0-9a-f]{5}$ ]] || { echo "wallpaper: $colors"; return 1; }
     [ "$(pixel target/smoke/case_settings.ppm 24 776)" = eef2f8 ] && [ "$(pixel target/smoke/case_settings_taskbar.ppm 22 772)" != eef2f8 ] || { echo "the taskbar did not move"; return 1; }
@@ -1312,7 +1318,7 @@ $(type_text 2600 'weather in porto')
 case_weather_settings() {
     local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent"
     run "$1" --command "$(weather_shell "$1" "$PINNED") & sleep 0.5; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings" --input-script "$(script "$1" \
-"$(click 2500 '100 192')
+"$(click 2500 '100 234')
 $(click 3000 '400 126')
 $(type_text 3400 braga)
 3800 key enter
@@ -1323,6 +1329,26 @@ $(type_text 5200 weather)
 6700 screenshot target/smoke/case_weather_settings_start.ppm")" || return 1
     grep -q 'city = "braga"' "$dir/winux/config.toml" || { echo "the file: $(cat "$dir/winux/config.toml")"; return 1; }
     [ "$(paste -sd' ' "${1%.log}.weather")" = "/v1/search braga /v1/forecast 38.72" ] || { echo "asked: $(paste -sd' ' "${1%.log}.weather")"; return 1; }
+}
+
+# The switch in the settings application changes the taskbar, Start and title bars at once, and is saved.
+case_transparency() {
+    local dir=${1%.log}.config system="DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent" shot=target/smoke/case_transparency
+    run "$1" --command "$(shell_with "$1" "$PINNED
+$OPAQUE") & foot & sleep 1; exec env -u RUST_LOG $system HOME=$dir XDG_CONFIG_HOME=$dir target/debug/winux-settings appearance" --input-script "$(script "$1" \
+"4000 screenshot $shot.ppm
+5000 state
+$(click 5000 '844 138')
+6500 screenshot ${shot}_on.ppm
+7500 key alt+s
+8300 screenshot ${shot}_start.ppm
+9300 key esc
+$(click 9600 '844 138')
+11000 screenshot ${shot}_off.ppm")" || return 1
+    local name; for name in "" _on _off; do echo "$(pixel $shot$name.ppm 10 770)"; done | paste -sd' ' >"${1%.log}.colors"
+    [[ "$(cat "${1%.log}.colors")" =~ ^eef2f8\ [^e]..... ]] && [[ "$(cat "${1%.log}.colors")" =~ \ eef2f8$ ]] || { echo "taskbar: $(cat "${1%.log}.colors")"; return 1; }
+    [ "$(pixel ${shot}_start.ppm 900 700)" != eef2f8 ] || { echo "Start is not transparent"; return 1; }
+    grep -q 'transparency = false' "$dir/winux/config.toml" || { echo "not saved"; return 1; }
 }
 
 if [ $# -gt 0 ]; then cases=("$@"); else mapfile -t cases < <(compgen -A function case_); fi

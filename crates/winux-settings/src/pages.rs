@@ -6,7 +6,7 @@ use iced::{
 };
 use winux_config::{Alignment as BarAlignment, Color};
 use winux_system::sound::Kind;
-use winux_ui::{ROW, action, entry, hint, style};
+use winux_ui::{ROW, action, entry, hint, style, switch};
 
 use crate::{Message, Page, Settings};
 
@@ -33,6 +33,14 @@ impl Settings {
                 Some(view) => card(view.view(&self.form).map(Message::Network)),
                 None => hint("NetworkManager is not running."),
             },
+            Page::Appearance => {
+                let on = self.config.appearance.transparency;
+                let about = "The taskbar, Start, menus and title bars let what is behind them shine through. \
+                    Programs that draw their own title bar decide for themselves.";
+                let switch = container(switch("Transparency", on, Message::Transparency));
+                let about = text(about).size(12).color(style::FAINT);
+                column![card(switch.padding(Padding::ZERO.vertical(8.0))), about].spacing(10).into()
+            }
             Page::Weather => self.view_weather(),
             Page::About => {
                 let facts = self.facts.iter().map(|(name, value)| {

@@ -1,7 +1,8 @@
 //! Colors and shapes shared by all parts.
 
 use iced::{
-    Background, Border, Color, Shadow, Vector,
+    Background, Border, Color, Shadow, Theme, Vector,
+    theme::{Palette, palette::Extended},
     widget::{button, container, slider, text_input, toggler},
 };
 
@@ -13,22 +14,61 @@ pub const SURFACE: Color = Color::from_rgb8(0xee, 0xf2, 0xf8);
 const LIGHT: Color = Color::from_rgb8(0xcf, 0xe2, 0xf5);
 const LINE: Color = Color::from_rgb8(0xcf, 0xd5, 0xde);
 
-pub fn bar(_: &iced::Theme) -> container::Style {
+/// How much of a surface is left when what is behind it shines through. Behind menus there may be text.
+const BAR: f32 = 0.72;
+const MENU: f32 = 0.88;
+/// The same as in the title bars of the compositor.
+const TITLE: f32 = 0.84;
+
+/// The theme says whether surfaces are transparent, so that every style can tell.
+pub fn theme(transparent: bool) -> Theme {
+    if !transparent {
+        return Theme::Light;
+    }
+    let palette = Palette { background: Color::TRANSPARENT, ..Palette::LIGHT };
+    Theme::custom_with_fn("Transparent", palette, |_| Extended::generate(Palette::LIGHT))
+}
+
+fn surface(theme: &Theme, opacity: f32) -> Background {
+    let transparent = theme.palette().background.a < 1.0;
+    Background::Color(if transparent { see_through(SURFACE, opacity) } else { SURFACE })
+}
+
+/// The toolkit multiplies a color by its opacity as light, the compositor expects that done with the plain
+/// numbers. Without this the color comes out too bright, over white even brighter than white.
+fn see_through(color: Color, opacity: f32) -> Color {
+    let [red, green, blue, _] =
+        Color { r: color.r * opacity, g: color.g * opacity, b: color.b * opacity, a: 1.0 }
+            .into_linear();
+    Color::from_linear_rgba(red / opacity, green / opacity, blue / opacity, opacity)
+}
+
+/// The title bar of our own programs.
+pub fn title_bar(theme: &Theme) -> container::Style {
+    container::Style { background: Some(surface(theme, TITLE)), ..bar(theme) }
+}
+
+pub fn bar(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(SURFACE)),
+        background: Some(surface(theme, BAR)),
         text_color: Some(TEXT),
         ..container::Style::default()
     }
 }
 
 /// A menu that floats above the desktop.
-pub fn menu(_: &iced::Theme) -> container::Style {
+pub fn menu(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(SURFACE)),
+        background: Some(surface(theme, MENU)),
         text_color: Some(TEXT),
         border: Border { color: LINE, width: 1.0, radius: 8.0.into() },
         ..container::Style::default()
     }
+}
+
+/// Never transparent, for what has to be read at length.
+pub fn page(_: &Theme) -> container::Style {
+    container::Style { background: Some(Background::Color(SURFACE)), ..container::Style::default() }
 }
 
 pub fn filled(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
@@ -201,5 +241,24 @@ pub fn swatch([red, green, blue]: [u8; 3]) -> impl Fn(&iced::Theme) -> container
         background: Some(Background::Color(Color::from_rgb8(red, green, blue))),
         border: Border { radius: 4.0.into(), ..Border::default() },
         ..container::Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transparent_surfaces_have_the_right_color_on_the_screen() {
+        for opacity in [BAR, MENU, TITLE] {
+            let Background::Color(color) = surface(&theme(true), opacity) else { panic!() };
+            // What the toolkit writes into the picture.
+            let [red, green, blue, alpha] = color.into_linear();
+            let written = Color::from_linear_rgba(red * alpha, green * alpha, blue * alpha, 1.0);
+            assert!((written.r - SURFACE.r * opacity).abs() < 0.004, "{written:?}");
+            assert!((written.b - SURFACE.b * opacity).abs() < 0.004, "{written:?}");
+            assert_eq!(alpha, opacity);
+        }
+        assert_eq!(surface(&theme(false), BAR), Background::Color(SURFACE));
     }
 }

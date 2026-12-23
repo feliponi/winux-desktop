@@ -73,10 +73,12 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [x] Initial desktop shell
 - [x] Taskbar foundation
 - [x] Start menu
-- [ ] Window switcher
+- [x] Window switcher
 - [ ] Multi-monitor support
 - [ ] Performance optimization and hardware validation
 - [ ] Independent desktop session and distribution packaging
+- [ ] Native terminal application
+- [ ] Native file manager, with fast copying that never blocks
 
 ## Contributing
 

@@ -48,7 +48,7 @@ use smithay::{
     xwayland::X11Wm,
 };
 
-use winux_wm::{Screen, WindowId, WindowStack};
+use winux_wm::{Screen, Switcher, WindowId, WindowStack};
 
 use crate::{
     handlers::xdg_shell::Menu,
@@ -64,6 +64,8 @@ pub struct Winux {
     pub loop_signal: LoopSignal,
     /// Tells the interface about keys that are meant for it.
     pub ipc: Option<winux_ipc::Server>,
+    /// Set while the user chooses a window with the keyboard.
+    pub switcher: Option<Switcher>,
 
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub output: Output,
@@ -148,6 +150,7 @@ impl Winux {
             start_time: Instant::now(),
             socket_name,
             ipc,
+            switcher: None,
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,

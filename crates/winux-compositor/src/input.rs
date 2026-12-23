@@ -17,7 +17,7 @@ use smithay::{
 use winux_wm::{Edges, WindowId};
 
 use crate::{
-    keybindings::{Action, Mods, action_for},
+    keybindings::{Action, Mods, action_for, switcher_action},
     state::Winux,
 };
 
@@ -101,7 +101,12 @@ impl Winux {
                 };
             }
             let symbol = key.raw_latin_sym_or_raw_current_sym().unwrap_or(Keysym::NoSymbol);
-            match action_for(Mods::from(modifiers), symbol) {
+            let mods = Mods::from(modifiers);
+            let action = match data.switcher {
+                Some(_) => switcher_action(mods, symbol),
+                None => action_for(mods, symbol),
+            };
+            match action {
                 Some(action) => {
                     data.suppressed_keys.push(keycode);
                     FilterResult::Intercept(Some(action))
@@ -111,6 +116,9 @@ impl Winux {
         });
         if let Some(Some(action)) = action {
             self.perform(action);
+        }
+        if self.switcher.is_some() && !keyboard.modifier_state().alt {
+            self.finish_switch();
         }
     }
 
@@ -136,11 +144,10 @@ impl Winux {
                     self.stack.minimize(id);
                 }
             }
-            Action::ToggleStart => {
-                if let Some(ipc) = &mut self.ipc {
-                    ipc.send(winux_ipc::Event::ToggleStart);
-                }
-            }
+            Action::ToggleStart => self.tell_interface(&winux_ipc::Event::ToggleStart),
+            Action::Switch { back } => self.switch(back),
+            Action::CancelSwitch => self.cancel_switch(),
+            Action::Nothing => {}
             Action::Unminimize => {
                 self.clicked_layer = None;
                 self.stack.unminimize_last();
@@ -206,9 +213,13 @@ impl Winux {
         let owner = menu.grab.current_grab().and_then(|focus| focus.wl_surface()?.client());
         let clicked = self.surface_under(location).and_then(|(surface, _)| surface.client());
         if clicked.is_none() || clicked != owner {
-            if let Some(menu) = &mut self.menu {
-                let _ = menu.grab.ungrab(PopupUngrabStrategy::All);
-            }
+            self.dismiss_menu();
+        }
+    }
+
+    pub fn dismiss_menu(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            let _ = menu.grab.ungrab(PopupUngrabStrategy::All);
             self.menu_closed();
         }
     }

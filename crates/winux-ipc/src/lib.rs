@@ -12,11 +12,21 @@ use serde::{Deserialize, Serialize};
 /// Environment variable with the path of the socket, for programs started by the compositor.
 pub const SOCKET: &str = "WINUX_SOCKET";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "kebab-case")]
 pub enum Event {
     /// The key for the Start menu was pressed.
     ToggleStart,
+    /// The user is choosing a window. Sent again after every change.
+    Switcher { windows: Vec<SwitcherWindow>, selected: usize },
+    /// The choice was made or given up.
+    SwitcherClosed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitcherWindow {
+    pub app_id: String,
+    pub title: String,
 }
 
 /// The compositor's end. Nothing here waits for the other side.
@@ -57,8 +67,8 @@ impl Server {
     }
 
     /// Tells everyone. Those who left, or stopped reading long ago, are forgotten.
-    pub fn send(&mut self, event: Event) {
-        let mut line = serde_json::to_vec(&event).expect("events are plain data");
+    pub fn send(&mut self, event: &Event) {
+        let mut line = serde_json::to_vec(event).expect("events are plain data");
         line.push(b'\n');
         self.clients.retain_mut(|client| client.write_all(&line).is_ok());
     }
@@ -97,10 +107,21 @@ mod tests {
         let mut server = server("events");
         let clients = [(); 2].map(|()| UnixStream::connect(server.path()).unwrap());
         server.accept();
-        server.send(Event::ToggleStart);
+        server.send(&Event::ToggleStart);
         for client in clients {
             assert_eq!(events(client).next().unwrap().unwrap(), Event::ToggleStart);
         }
+    }
+
+    #[test]
+    fn titles_with_line_breaks_stay_on_one_line() {
+        let window = SwitcherWindow { app_id: "a".into(), title: "one\ntwo \"three\"".into() };
+        let event = Event::Switcher { windows: vec![window], selected: 0 };
+        let mut server = server("titles");
+        let client = UnixStream::connect(server.path()).unwrap();
+        server.accept();
+        server.send(&event);
+        assert_eq!(events(client).next().unwrap().unwrap(), event);
     }
 
     #[test]
@@ -110,10 +131,10 @@ mod tests {
         let _silent = UnixStream::connect(server.path()).unwrap();
         server.accept();
         assert_eq!(server.clients.len(), 2);
-        server.send(Event::ToggleStart);
+        server.send(&Event::ToggleStart);
         assert_eq!(server.clients.len(), 1);
         for _ in 0..100_000 {
-            server.send(Event::ToggleStart);
+            server.send(&Event::ToggleStart);
         }
         assert!(server.clients.is_empty());
     }

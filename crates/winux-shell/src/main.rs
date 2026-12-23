@@ -6,6 +6,7 @@ mod layout;
 mod recent;
 mod start;
 mod style;
+mod switcher;
 mod taskbar;
 mod tasks;
 mod wallpaper;

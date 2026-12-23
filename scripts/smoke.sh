@@ -18,7 +18,8 @@ run() {
         seconds=$(($(tail -n1 "${log%.log}.input" | cut -d' ' -f1) / 1000 + 4))
     fi
     timeout -k 2 25 "$BIN" --exit-after $seconds "$@" >"$log" 2>&1 || { echo "exit status $?"; return 1; }
-    [ -n "${ALLOW_ERRORS:-}" ] || ! grep -E 'ERROR|could not draw' "$log" | tail -n1 | grep .
+    # The compositor ends with "frames=". After that, programs that lost it may complain.
+    [ -n "${ALLOW_ERRORS:-}" ] || ! sed '/winux_compositor: frames=/q' "$log" | grep -E 'ERROR|could not draw' | tail -n1 | grep .
 }
 has() { grep -qF -- "$2" "$1" || { echo "missing in log: $2"; return 1; }; }
 
@@ -165,6 +166,75 @@ $(click 5700 '442 150')
     [ "$open" = "opened closed opened closed opened closed opened closed" ] || { echo "menu: $open"; return 1; }
     local states; states=$(grep -o 'layout app_id=foot.*' "$1" | grep -o 'keyboard=[a-z]*' | cut -d= -f2 | paste -sd' ')
     [ "$states" = "false true true true false" ] || { echo "keyboard: $states"; return 1; }
+}
+
+# focus_order <log>: the focused window at each "state", in one line.
+focus_order() { grep -o 'layout app_id=.*focused=true' "$1" | grep -o 'app_id=[a-z]*' | cut -d= -f2 | paste -sd' '; }
+
+# Alt+Q goes to the window used before, further presses go on, Shift goes back, Escape gives up. A
+# minimized window can be chosen too. Used windows, latest first, are listed at each step.
+SWITCH='200 run foot --app-id=two
+900 run foot --app-id=three
+2500 key alt+q
+2700 state
+2800 down alt
+2850 key q
+2900 key q
+3300 screenshot target/smoke/case_switcher.ppm
+3400 up alt
+3600 state
+3700 down alt
+3750 key q
+3800 down shift
+3850 key q
+3900 key q
+3950 up shift
+4000 up alt
+4200 state
+4300 down alt
+4350 key q
+4400 key esc
+4450 up alt
+4600 state
+4700 key alt+shift+n
+4900 down alt
+4950 key q
+5000 key q
+5050 up alt
+5300 state'
+# three two one -> two three one -> one two three -> three one two -> (minimized) one two three
+SWITCHED="two one three three three"
+
+case_switcher() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & exec foot --app-id=one" \
+        --input-script "$(script "$1" "$SWITCH")" || return 1
+    [ "$(focus_order "$1")" = "$SWITCHED" ] || { echo "focus went $(focus_order "$1")"; return 1; }
+    [ "$(pixel target/smoke/case_switcher.ppm 640 345)" = eef2f8 ] || { echo "the choice was not shown"; return 1; }
+}
+
+case_switcher_without_shell() {
+    run "$1" --command 'foot --app-id=one' --input-script "$(script "$1" "$(grep -v screenshot <<<"$SWITCH")")" &&
+        { [ "$(focus_order "$1")" = "$SWITCHED" ] || { echo "focus went $(focus_order "$1")"; return 1; }; }
+}
+
+# Quick presses must not leave the panel on the screen, nor may a window that closes meanwhile.
+case_switcher_quick() {
+    run "$1" --command "$(shell_with "$1" "$PINNED") & foot --app-id=one & echo \$\$ >target/smoke/switcher.pid; exec foot --app-id=two" \
+        --input-script "$(script "$1" \
+"$(for i in 0 1 2 3 30 60 90 120 150 180; do echo "$((2000 + i)) key alt+q"; done)
+2210 key alt+s
+2215 key alt+s
+2800 screenshot target/smoke/case_switcher_quick.ppm
+2900 down alt
+2950 key q
+3300 run kill -9 \$(cat target/smoke/switcher.pid)
+3700 up alt
+4000 state
+4100 screenshot target/smoke/case_switcher_quick2.ppm")" || return 1
+    [ "$(focus_order "$1")" = one ] || { echo "focus went $(focus_order "$1")"; return 1; }
+    local file; for file in case_switcher_quick case_switcher_quick2; do
+        [ "$(pixel target/smoke/$file.ppm 640 335)" != eef2f8 ] || { echo "a panel stayed in $file"; return 1; }
+    done
 }
 
 case_taskbar_list() {

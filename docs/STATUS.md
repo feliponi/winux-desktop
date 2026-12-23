@@ -1,7 +1,7 @@
 # Where the work stands
 
-Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. `main` holds Phase 1 and steps 1 to 7
-of Phase 2. The plan being followed is
+Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. Finished steps are merged into
+`main`. The plan being followed is
 [Phase 2](superpowers/plans/2026-12-22-phase-2-shell.md) (in Portuguese); the design is in
 [the architecture](phase-0-architecture.md).
 
@@ -16,13 +16,13 @@ of Phase 2. The plan being followed is
 | 5. `winux-shell`: wallpaper, animation measurement | Done; its tests passed before step 6 changed the same program |
 | 6. Taskbar | Done, tested; two tests still to be repeated on the MacBook, see below |
 | 7. Start menu | Done, tested |
-| 8. Window switcher | Not started |
+| 8. Window switcher | Done, tested |
 | 9. Several monitors (`--outputs 2`) | Not started; the shell already opens one taskbar per screen |
 | 10. Crash test, measurements, documentation, independent review | Not started |
 
 ### Session tests
 
-All 47 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 50 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -33,15 +33,12 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: run the two tests on the MacBook if it is at hand, then go on with step 8.
+Next: run the two tests on the MacBook if it is at hand, then go on with step 9.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
 ## Design for the remaining steps
 
-- **Switcher:** the compositor owns the key (Alt+Q while nested) and the order of use, so switching
-  works even if the shell is not running. The shell only draws. Messages go through `winux-ipc`, which
-  so far carries only the Start key, from the compositor to the shell.
 - **Shell crash:** programs run in their own process group and survive. Something has to restart the
   shell; `winux-session` is planned for Phase 5, so for now a loop in a script is enough.
 
@@ -49,6 +46,9 @@ To try it: `cargo build && target/debug/winux-compositor --command "target/debug
 
 - **Menus and the keyboard:** a layer surface in front that can use the keyboard and reserves no space
   is taken for a menu, and gets the keyboard when it appears. The Start menu closes when it loses it.
+- **Switcher:** the compositor owns the keys and the order of use, so switching works even if the shell is
+  not running. The shell only draws what `winux-ipc` tells it. While the switcher is open, Alt+Shift+Q
+  goes back instead of closing a window. Windows cannot be chosen with the mouse there yet.
 - **Recent programs** are kept in `$XDG_STATE_HOME/winux/recent`, including those started from the
   taskbar. Pinned programs are the same in the taskbar and the Start menu.
 - **The shell draws with the GPU (Iced with wgpu).** Moving the whole menu at 2560x1600, scale 1.5,

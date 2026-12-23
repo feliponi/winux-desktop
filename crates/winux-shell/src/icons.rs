@@ -54,6 +54,11 @@ fn from_picture(path: &Path) -> Option<Handle> {
     Some(Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw()))
 }
 
+/// Draws one of our own symbols.
+pub fn symbol(svg: &str) -> Option<Handle> {
+    from_svg(svg.as_bytes())
+}
+
 fn from_svg(data: &[u8]) -> Option<Handle> {
     let tree = Tree::from_data(data, &Options::default()).ok()?;
     let size = tree.size();

@@ -124,7 +124,11 @@ impl Winux {
         // A menu would keep the keyboard, whatever the action does. `switch` sees to it itself.
         if !matches!(
             action,
-            Action::Nothing | Action::Quit | Action::Switch { .. } | Action::CancelSwitch
+            Action::Nothing
+                | Action::Quit
+                | Action::Switch { .. }
+                | Action::CancelSwitch
+                | Action::Brightness { .. }
         ) {
             self.dismiss_menu();
         }
@@ -152,6 +156,9 @@ impl Winux {
             Action::ToggleStart => {
                 let output = self.active_display().output.name();
                 self.tell_interface(&winux_ipc::Event::ToggleStart { output });
+            }
+            Action::Brightness { up } => {
+                self.tell_interface(&winux_ipc::Event::Brightness { up });
             }
             Action::Switch { back } => self.switch(back),
             Action::CancelSwitch => self.cancel_switch(),

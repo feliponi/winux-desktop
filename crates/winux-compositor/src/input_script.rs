@@ -85,6 +85,8 @@ fn keys(names: &str) -> Option<Vec<Keycode>> {
         .map(|name| {
             let code = match name {
                 "alt" => 56,
+                "brightness-down" => 224,
+                "brightness-up" => 225,
                 "shift" => 42,
                 "c" => 46,
                 "v" => 47,

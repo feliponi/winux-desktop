@@ -21,6 +21,8 @@ pub enum Event {
     Switcher { windows: Vec<SwitcherWindow>, selected: usize, output: String },
     /// The choice was made or given up.
     SwitcherClosed,
+    /// A key for the brightness of the screen was pressed.
+    Brightness { up: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -30,6 +30,9 @@ pub enum Action {
         back: bool,
     },
     CancelSwitch,
+    Brightness {
+        up: bool,
+    },
     /// Keeps a key from applications.
     Nothing,
 }
@@ -39,6 +42,11 @@ pub enum Action {
 /// The host desktop captures the Super key, so the nested compositor uses Alt instead, and
 /// Alt+Shift for windows.
 pub fn action_for(mods: Mods, key: Keysym) -> Option<Action> {
+    match key {
+        Keysym::XF86_MonBrightnessUp => return Some(Action::Brightness { up: true }),
+        Keysym::XF86_MonBrightnessDown => return Some(Action::Brightness { up: false }),
+        _ => {}
+    }
     if mods == (Mods { alt: true, ..Mods::default() }) {
         return match key {
             Keysym::s => Some(Action::ToggleStart),
@@ -118,6 +126,14 @@ mod tests {
         let alt = Mods { alt: true, ..Mods::default() };
         assert_eq!(action_for(alt, Keysym::s), Some(Action::ToggleStart));
         assert_eq!(action_for(alt, Keysym::q), Some(Action::Switch { back: false }));
+    }
+
+    #[test]
+    fn brightness_keys_work_with_any_modifiers() {
+        for mods in [Mods::default(), ALT_SHIFT] {
+            let action = action_for(mods, Keysym::XF86_MonBrightnessDown);
+            assert_eq!(action, Some(Action::Brightness { up: false }));
+        }
     }
 
     #[test]

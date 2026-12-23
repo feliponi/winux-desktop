@@ -83,6 +83,7 @@ See [docs/STATUS.md](docs/STATUS.md) for the current development status, setup i
 - [ ] Lock screen and screen sharing
 - [ ] Native terminal application
 - [ ] Native file manager, with fast copying that never blocks
+- [ ] [Winux AI](docs/winux-ai.md): ask in your own words and work with a local agent on the desktop, without a cloud service (planned)
 
 ## Contributing
 

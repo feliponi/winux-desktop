@@ -82,6 +82,9 @@ winux-session            starts and supervises the processes below
  '- winux-settings       Iced: ordinary application, runs only while open
 ```
 
+A fourth process, `winux-ai`, is planned for [Winux AI](winux-ai.md#2-architecture-proposed). Inference never
+runs in the compositor or the shell.
+
 - **One shell process, not one per component.** Each Iced process carries its own renderer, fonts and
   icon cache. Components remain separate crates.
 - **Compositor and shell are separate**, so a shell crash never closes applications.
@@ -134,6 +137,7 @@ Satellite remains the fallback if maintaining this proves too costly.
 | 7 | DisplayLink virtual cards confuse GPU selection | Select by render node; test with evdi loaded |
 | 8 | Nemo's desktop icons will probably not work: `nemo-desktop` has no layer-shell linkage | Draw icons in our shell; use Nemo or Nautilus for file windows |
 | 9 | Microsoft trademarks and assets | Use original or openly licensed icons, fonts and wallpaper. Review the name "Winux" before any public release |
+| 10 | Winux AI: a small local model may be too weak or too slow, or act wrongly | Measure before building; few typed actions, checked outside the model. See [its risks](winux-ai.md#7-risks) |
 
 ### Missing from the brief, but required for daily use
 
@@ -172,6 +176,11 @@ phases is still open.
 - *File manager*, similar to Windows Explorer but lighter and faster. Copying must never block a window:
   it runs in the background, can be paused, copies inside the kernel where possible, and sets a file that
   fails aside instead of stopping to ask. Folders appear while they are still being read.
+
+**Winux AI: native computer use.** Requested on 2026-12-23. The user asks in their own words, and a local agent works
+with them on the desktop, visibly and within permissions. It is an epic beside the phases, with milestones
+AI-01 to AI-10 in [its own document](winux-ai.md#8-milestones), and moves none of the phases. AI-01 and AI-02
+(definition and measurements) fit between other work; building starts after Phase 1b.
 
 **Phase 5: distribution.** Session file, `.deb` and `.rpm` packages, tests of install, upgrade and
 removal in VMs alongside other desktops.

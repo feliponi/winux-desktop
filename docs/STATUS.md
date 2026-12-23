@@ -46,6 +46,9 @@ In this order. The first was agreed on 2026-12-23, the rest is the proposal:
 3. An entry "Winux" on the login screen, as one more choice beside GNOME. It replaces nothing.
 4. Phase 3, part B: lock screen, idle, power, polkit, portals. Needs a plan.
 
+Beside these, [Winux AI](winux-ai.md) was added to the roadmap on 2026-12-23: planned, nothing implemented. Its
+next milestone is AI-02, measuring whether a small local model is good and fast enough. It delays none of the above.
+
 Later, each with a plan of its own: a terminal, and a light file explorer that stays quick while it copies.
 
 To try it: `scripts/run.sh`, which also takes the options of `winux-compositor` and works under WSL.

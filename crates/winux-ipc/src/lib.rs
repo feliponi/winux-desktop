@@ -15,10 +15,10 @@ pub const SOCKET: &str = "WINUX_SOCKET";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "kebab-case")]
 pub enum Event {
-    /// The key for the Start menu was pressed.
-    ToggleStart,
+    /// The key for the Start menu was pressed. `output` is the name of the screen to use.
+    ToggleStart { output: String },
     /// The user is choosing a window. Sent again after every change.
-    Switcher { windows: Vec<SwitcherWindow>, selected: usize },
+    Switcher { windows: Vec<SwitcherWindow>, selected: usize, output: String },
     /// The choice was made or given up.
     SwitcherClosed,
 }
@@ -97,6 +97,10 @@ pub fn events(stream: UnixStream) -> impl Iterator<Item = io::Result<Event>> {
 mod tests {
     use super::*;
 
+    fn start() -> Event {
+        Event::ToggleStart { output: "a".into() }
+    }
+
     fn server(name: &str) -> Server {
         let file = format!("winux-ipc-{name}-{}.sock", std::process::id());
         Server::bind(env::temp_dir().join(file)).unwrap()
@@ -107,16 +111,16 @@ mod tests {
         let mut server = server("events");
         let clients = [(); 2].map(|()| UnixStream::connect(server.path()).unwrap());
         server.accept();
-        server.send(&Event::ToggleStart);
+        server.send(&start());
         for client in clients {
-            assert_eq!(events(client).next().unwrap().unwrap(), Event::ToggleStart);
+            assert_eq!(events(client).next().unwrap().unwrap(), start());
         }
     }
 
     #[test]
     fn titles_with_line_breaks_stay_on_one_line() {
         let window = SwitcherWindow { app_id: "a".into(), title: "one\ntwo \"three\"".into() };
-        let event = Event::Switcher { windows: vec![window], selected: 0 };
+        let event = Event::Switcher { windows: vec![window], selected: 0, output: "a".into() };
         let mut server = server("titles");
         let client = UnixStream::connect(server.path()).unwrap();
         server.accept();
@@ -131,10 +135,10 @@ mod tests {
         let _silent = UnixStream::connect(server.path()).unwrap();
         server.accept();
         assert_eq!(server.clients.len(), 2);
-        server.send(&Event::ToggleStart);
+        server.send(&start());
         assert_eq!(server.clients.len(), 1);
         for _ in 0..100_000 {
-            server.send(&Event::ToggleStart);
+            server.send(&start());
         }
         assert!(server.clients.is_empty());
     }
@@ -142,11 +146,13 @@ mod tests {
     #[test]
     fn unknown_events_do_not_end_the_connection() {
         let (mut writer, reader) = UnixStream::pair().unwrap();
-        writer.write_all(b"{\"event\":\"new\"}\n{\"event\":\"toggle-start\"}\n").unwrap();
+        writer
+            .write_all(b"{\"event\":\"new\"}\n{\"event\":\"toggle-start\",\"output\":\"a\"}\n")
+            .unwrap();
         drop(writer);
         let mut events = events(reader);
         assert!(events.next().unwrap().is_err());
-        assert_eq!(events.next().unwrap().unwrap(), Event::ToggleStart);
+        assert_eq!(events.next().unwrap().unwrap(), start());
         assert!(events.next().is_none());
     }
 

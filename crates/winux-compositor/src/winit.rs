@@ -10,10 +10,11 @@ use smithay::{
         renderer::{ImportDma, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
-    desktop::layer_map_for_output,
-    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
-    reexports::{calloop::EventLoop, wayland_server::Display},
-    utils::{Physical, Size, Transform},
+    reexports::{
+        calloop::EventLoop,
+        wayland_server::Display,
+        winit::{dpi::LogicalSize, window::WindowAttributes},
+    },
     wayland::dmabuf::{
         DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
     },
@@ -21,40 +22,27 @@ use smithay::{
 
 use crate::{cli::Args, state::Winux};
 
+/// Width of each screen if there are several, so that two fit on a common display.
+const SCREEN_WIDTH: u32 = 900;
+
 pub fn init(
     event_loop: &EventLoop<'static, Winux>,
     display: Display<Winux>,
     args: &Args,
 ) -> Result<Winux, Box<dyn std::error::Error>> {
-    let (backend, events) = winit::init::<GlesRenderer>()?;
-    backend.window().set_title("Winux");
+    let width = if args.outputs == 1 { 1280 } else { SCREEN_WIDTH * args.outputs as u32 };
+    let attributes = WindowAttributes::default()
+        .with_surface_size(LogicalSize::new(width, 800))
+        .with_title("Winux")
+        .with_visible(true);
+    let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
 
-    let output = Output::new(
-        "winit".into(),
-        PhysicalProperties {
-            size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
-            make: "Winux".into(),
-            model: "Nested".into(),
-            serial_number: "Unknown".into(),
-        },
-    );
-    let mode = mode(backend.window_size());
-    output.change_current_state(
-        Some(mode),
-        Some(Transform::Flipped180),
-        Some(Scale::Fractional(args.scale)),
-        Some((0, 0).into()),
-    );
-    output.set_preferred(mode);
-    output.create_global::<Winux>(&display.handle());
-
-    let mut state = Winux::new(event_loop, display, backend, output)?;
+    let mut state = Winux::new(event_loop, display, backend, args.scale)?;
     state.advertise_dmabuf();
-    state.update_work_area();
+    state.set_screen_count(args.outputs);
 
     event_loop.handle().insert_source(events, |event, _, state| match event {
-        WinitEvent::Resized { size, .. } => state.host_resized(size),
+        WinitEvent::Resized { .. } => state.arrange_screens(),
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.redraw(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
@@ -67,18 +55,7 @@ pub fn init(
     Ok(state)
 }
 
-fn mode(size: Size<i32, Physical>) -> Mode {
-    Mode { size, refresh: 60_000 }
-}
-
 impl Winux {
-    pub fn host_resized(&mut self, size: Size<i32, Physical>) {
-        self.output.change_current_state(Some(mode(size)), None, None, None);
-        layer_map_for_output(&self.output).arrange();
-        self.update_work_area();
-        self.queue_redraw();
-    }
-
     /// Lets go of every key: the host does not tell us when they are released.
     pub fn host_focus_lost(&mut self) {
         self.cancel_switch();

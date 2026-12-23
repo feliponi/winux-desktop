@@ -58,6 +58,8 @@ pub struct Shell {
 pub struct Bar {
     /// The screen's number in the Wayland registry.
     pub screen: u32,
+    /// The screen's name, as the compositor calls it.
+    output: Option<String>,
     pub id: Id,
     pub width: f32,
     pub screen_height: f32,
@@ -257,6 +259,7 @@ impl Shell {
                 let id = Id::unique();
                 self.bars.push(Bar {
                     screen: info.id,
+                    output: info.name,
                     id,
                     width: 0.0,
                     screen_height: info.logical_size.map_or(0.0, |(_, height)| height as f32),
@@ -277,16 +280,29 @@ impl Shell {
                 Task::done(Message::NewLayerShell { settings, id })
             }
             ShellEvent::OutputUpdated(info) => {
-                if let Some(bar) = self.bars.iter_mut().find(|bar| bar.screen == info.id)
-                    && let Some((_, height)) = info.logical_size
-                {
-                    bar.screen_height = height as f32;
+                if let Some(bar) = self.bars.iter_mut().find(|bar| bar.screen == info.id) {
+                    if let Some((_, height)) = info.logical_size {
+                        bar.screen_height = height as f32;
+                    }
+                    bar.output = info.name.or(bar.output.take());
                 }
                 Task::none()
             }
             ShellEvent::OutputRemoved(info) => {
                 let removed = self.bars.iter().position(|bar| bar.screen == info.id);
-                removed.map_or_else(Task::none, |index| close(self.bars.remove(index).id))
+                let Some(index) = removed else { return Task::none() };
+                let bar = self.bars.remove(index).id;
+                let mut tasks = vec![close(bar)];
+                if self.popup.as_ref().is_some_and(|popup| popup.bar == bar) {
+                    tasks.push(self.close_popup());
+                }
+                if self.start.as_ref().is_some_and(|start| start.bar == bar) {
+                    tasks.push(self.close_start());
+                }
+                if let Some(switcher) = self.switcher.take_if(|switcher| switcher.bar == bar) {
+                    tasks.push(close(switcher.id));
+                }
+                Task::batch(tasks)
             }
             _ => Task::none(),
         }
@@ -324,14 +340,17 @@ impl Shell {
 
     fn on_compositor(&mut self, event: winux_ipc::Event) -> Task<Message> {
         match event {
-            winux_ipc::Event::ToggleStart => self.toggle_start(None),
-            winux_ipc::Event::Switcher { windows, selected } => {
+            winux_ipc::Event::ToggleStart { output } => {
+                let bar = self.bar_on(&output).map(|bar| bar.id);
+                self.toggle_start(bar)
+            }
+            winux_ipc::Event::Switcher { windows, selected, output } => {
                 if let Some(switcher) = &mut self.switcher {
                     switcher.windows = windows;
                     switcher.selected = selected;
                     return Task::none();
                 }
-                let Some(bar) = self.bars.first() else { return Task::none() };
+                let Some(bar) = self.bar_on(&output) else { return Task::none() };
                 let switcher = Switcher::new(windows, selected, bar);
                 let (id, settings) = (switcher.id, switcher.settings(bar));
                 self.switcher = Some(switcher);
@@ -341,6 +360,12 @@ impl Shell {
                 self.switcher.take().map_or_else(Task::none, |switcher| close(switcher.id))
             }
         }
+    }
+
+    /// The taskbar on a screen, or any if the screen is not known.
+    fn bar_on(&self, output: &str) -> Option<&Bar> {
+        let named = self.bars.iter().find(|bar| bar.output.as_deref() == Some(output));
+        named.or(self.bars.first())
     }
 
     fn is_start(&self, id: Id) -> bool {

@@ -9,6 +9,8 @@ pub struct Args {
     /// Stop after this long; used by automated tests.
     pub exit_after: Option<Duration>,
     pub scale: f64,
+    /// How many screens to simulate.
+    pub outputs: usize,
     pub xwayland: bool,
     #[cfg(feature = "test-input")]
     pub input_script: Option<std::path::PathBuf>,
@@ -20,6 +22,7 @@ impl Default for Args {
             command: None,
             exit_after: None,
             scale: 1.0,
+            outputs: 1,
             xwayland: true,
             #[cfg(feature = "test-input")]
             input_script: None,
@@ -46,6 +49,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                     .ok()
                     .filter(|scale| (0.5..=4.0).contains(scale))
                     .ok_or("--scale needs a number from 0.5 to 4")?;
+            }
+            "--outputs" => {
+                parsed.outputs = value()?
+                    .parse()
+                    .ok()
+                    .filter(|count| (1..=4).contains(count))
+                    .ok_or("--outputs needs a number from 1 to 4")?;
             }
             #[cfg(feature = "test-input")]
             "--input-script" => parsed.input_script = Some(value()?.into()),
@@ -79,12 +89,15 @@ mod tests {
                 "8",
                 "--scale",
                 "1.5",
+                "--outputs",
+                "2",
                 "--no-xwayland"
             ]),
             Ok(Args {
                 command: Some("foot -e top".into()),
                 exit_after: Some(Duration::from_secs(8)),
                 scale: 1.5,
+                outputs: 2,
                 xwayland: false,
                 ..Args::default()
             })
@@ -98,6 +111,8 @@ mod tests {
             &["--scale", "NaN"],
             &["--scale", "9"],
             &["--exit-after", "-1"],
+            &["--outputs", "0"],
+            &["--outputs", "5"],
             &["--command"],
             &["--wat"],
         ] {

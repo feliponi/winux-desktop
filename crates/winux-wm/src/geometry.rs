@@ -19,6 +19,25 @@ impl Rect {
         Self { x, y, w, h }
     }
 
+    /// Moves the rectangle inside `area`, to the top left if it is larger.
+    pub fn moved_inside(self, area: Rect) -> Rect {
+        let x = self.x.min(area.x + area.w - self.w).max(area.x);
+        let y = self.y.min(area.y + area.h - self.h).max(area.y);
+        Rect { x, y, ..self }
+    }
+
+    pub(crate) fn center(self) -> (i32, i32) {
+        (self.x + self.w / 2, self.y + self.h / 2)
+    }
+
+    /// How far a point is outside, squared.
+    pub(crate) fn distance(self, (x, y): (i32, i32)) -> i64 {
+        let outside = |at: i32, start: i32, size: i32| {
+            i64::from((start - at).max(at - (start + size - 1)).max(0))
+        };
+        outside(x, self.x, self.w).pow(2) + outside(y, self.y, self.h).pow(2)
+    }
+
     /// Moves the rectangle so that enough of it stays inside `area` to be grabbed with the pointer.
     pub fn keep_reachable(self, area: Rect) -> Rect {
         // `max` last on each axis: when the area is too small for both limits, prefer top left.

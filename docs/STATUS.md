@@ -17,12 +17,12 @@ Last worked on: 2026-12-23, in Phase 2, on branch `phase-2-shell`. Finished step
 | 6. Taskbar | Done, tested; two tests still to be repeated on the MacBook, see below |
 | 7. Start menu | Done, tested |
 | 8. Window switcher | Done, tested |
-| 9. Several monitors (`--outputs 2`) | Not started; the shell already opens one taskbar per screen |
+| 9. Several monitors (`--outputs 2`) | Done, tested with simulated screens only |
 | 10. Crash test, measurements, documentation, independent review | Not started |
 
 ### Session tests
 
-All 50 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
+All 52 cases of `scripts/smoke.sh` pass on Ubuntu 26.04 under WSL (2026-12-23), including
 `case_taskbar_click` and `case_taskbar_menu`, which failed on the MacBook. **They have not been run on
 the MacBook again.**
 
@@ -33,7 +33,7 @@ probably the start of the GPU renderer. The number of icons made no difference: 
 
 The Start menu opens in about 40 ms under WSL (`menu_ms` in the logs), software rendering included.
 
-Next: run the two tests on the MacBook if it is at hand, then go on with step 9.
+Next: run the two tests on the MacBook if it is at hand, then go on with step 10.
 
 To try it: `cargo build && target/debug/winux-compositor --command "target/debug/winux-shell & foot"`
 
@@ -49,6 +49,10 @@ To try it: `cargo build && target/debug/winux-compositor --command "target/debug
 - **Switcher:** the compositor owns the keys and the order of use, so switching works even if the shell is
   not running. The shell only draws what `winux-ipc` tells it. While the switcher is open, Alt+Shift+Q
   goes back instead of closing a window. Windows cannot be chosen with the mouse there yet.
+- **Screens:** a window belongs to the screen where its center is; for a maximized one the geometry it
+  returns to decides. New windows, Start and the switcher appear on the screen with the pointer. If a
+  screen goes, its windows move to the first one and do not go back when it returns. Nested, all screens
+  are drawn in one go and share one scale; real monitors (Phase 1b) need a frame and a scale for each.
 - **Recent programs** are kept in `$XDG_STATE_HOME/winux/recent`, including those started from the
   taskbar. Pinned programs are the same in the taskbar and the Start menu.
 - **The shell draws with the GPU (Iced with wgpu).** Moving the whole menu at 2560x1600, scale 1.5,

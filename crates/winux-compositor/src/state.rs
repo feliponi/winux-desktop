@@ -16,13 +16,12 @@ use smithay::{
     },
     desktop::{LayerSurface, PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::Keycode, pointer::CursorImageStatus},
-    output::Output,
     reexports::{
         calloop::{
             EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic,
         },
         wayland_server::{
-            Display, DisplayHandle,
+            self, DisplayHandle,
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::wl_surface::WlSurface,
         },
@@ -52,6 +51,7 @@ use winux_wm::{Screen, Switcher, WindowId, WindowStack};
 
 use crate::{
     handlers::xdg_shell::Menu,
+    screens::Display,
     taskbar::TaskbarState,
     windows::{Managed, Unmapped},
 };
@@ -68,7 +68,10 @@ pub struct Winux {
     pub switcher: Option<Switcher>,
 
     pub backend: WinitGraphicsBackend<GlesRenderer>,
-    pub output: Output,
+    /// From left to right. Never empty once the session runs.
+    pub displays: Vec<Display>,
+    pub next_display_id: u32,
+    pub scale: f64,
     pub damage_tracker: OutputDamageTracker,
     pub redraw_queued: bool,
     /// Frames drawn since start.
@@ -77,8 +80,6 @@ pub struct Winux {
     pub space: Space<Window>,
     /// Decides geometry, stacking and focus. `sync_layout` applies it to `space`.
     pub stack: WindowStack,
-    /// The output, and the part of it that windows may use.
-    pub screen: Screen,
     pub windows: HashMap<WindowId, Managed>,
     pub next_window_id: u64,
     pub unmapped: Vec<Unmapped>,
@@ -128,18 +129,15 @@ pub struct Winux {
 impl Winux {
     pub fn new(
         event_loop: &EventLoop<'static, Self>,
-        display: Display<Self>,
+        display: wayland_server::Display<Self>,
         backend: WinitGraphicsBackend<GlesRenderer>,
-        output: Output,
+        scale: f64,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "winux");
         seat.add_keyboard(Default::default(), 400, 30)?;
         seat.add_pointer();
-
-        let mut space = Space::default();
-        space.map_output(&output, (0, 0));
 
         let socket_name = listen(display, event_loop)?;
         let ipc = listen_ipc(&socket_name, event_loop)
@@ -154,13 +152,14 @@ impl Winux {
             loop_handle: event_loop.handle(),
             loop_signal: event_loop.get_signal(),
             backend,
-            damage_tracker: OutputDamageTracker::from_output(&output),
-            output,
+            damage_tracker: Self::new_damage_tracker((0, 0).into(), scale),
+            displays: Vec::new(),
+            next_display_id: 0,
+            scale,
             redraw_queued: false,
             frames: 0,
-            space,
+            space: Space::default(),
             stack: WindowStack::new(Screen::default()),
-            screen: Screen::default(),
             windows: HashMap::new(),
             next_window_id: 0,
             unmapped: Vec::new(),
@@ -239,14 +238,14 @@ impl Winux {
                 window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)?;
             Some((surface, (offset + location).to_f64()))
         };
-        let (front, back) = self.layers();
+        let (front, back) = self.layers(self.display_at(pos));
         layer(front).or_else(window).or_else(|| layer(back))
     }
 }
 
 /// Opens the client socket and dispatches client requests from the event loop.
 fn listen(
-    display: Display<Winux>,
+    display: wayland_server::Display<Winux>,
     event_loop: &EventLoop<'static, Winux>,
 ) -> Result<OsString, Box<dyn std::error::Error>> {
     let socket = ListeningSocketSource::new_auto()?;

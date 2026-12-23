@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState},
-    desktop::{PopupManager, layer_map_for_output},
+    desktop::{LayerSurface, PopupManager, layer_map_for_output},
     input::keyboard::Keycode,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
@@ -33,6 +33,8 @@ enum Command {
     Screenshot(String),
     /// Resizes the host window, as a user would by dragging its border.
     ResizeHost(u32, u32),
+    /// Connects or disconnects screens.
+    Outputs(usize),
     /// Switches to another host window.
     UnfocusHost,
 }
@@ -64,6 +66,7 @@ fn parse_line(line: &str) -> Option<Step> {
         "key" => Command::Tap(keys(argument)?),
         "run" => Command::Run(argument.into()),
         "state" => Command::State,
+        "outputs" => Command::Outputs(argument.parse().ok()?),
         "unfocus-host" => Command::UnfocusHost,
         "resize-host" => {
             let (w, h) = argument.split_once(' ')?;
@@ -151,12 +154,13 @@ impl Winux {
             }
             Command::Run(command) => self.spawn(&command),
             Command::State => self.log_layout(),
+            Command::Outputs(count) => self.set_screen_count(count),
             Command::UnfocusHost => self.host_focus_lost(),
             Command::ResizeHost(w, h) => {
                 let size = smithay::reexports::winit::dpi::PhysicalSize::new(w, h);
                 // Wayland applies the size at once and sends no event for it.
                 if self.backend.window().request_surface_size(size.into()).is_some() {
-                    self.host_resized((w as i32, h as i32).into());
+                    self.arrange_screens();
                 }
             }
             Command::Screenshot(path) => {
@@ -169,11 +173,15 @@ impl Winux {
 
     /// Logs the time from a click or key to the first frame that shows a menu.
     pub fn log_menu_latency(&mut self) {
-        let shown = layer_map_for_output(&self.output).layers().any(|layer| {
+        let is_menu_shown = |layer: &LayerSurface| {
             (is_menu(layer) && has_buffer(layer.wl_surface()))
                 || PopupManager::popups_for_surface(layer.wl_surface())
                     .any(|(popup, _)| has_buffer(popup.wl_surface()))
-        });
+        };
+        let shown = self
+            .displays
+            .iter()
+            .any(|display| layer_map_for_output(&display.output).layers().any(is_menu_shown));
         if shown
             && !self.menu_shown
             && let Some(input) = self.input_at.take()

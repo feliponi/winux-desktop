@@ -21,6 +21,7 @@ const PADDING: f32 = 16.0;
 
 pub struct Switcher {
     pub id: Id,
+    pub bar: Id,
     pub windows: Vec<SwitcherWindow>,
     pub selected: usize,
     grid: Grid,
@@ -50,7 +51,7 @@ impl Grid {
 impl Switcher {
     pub fn new(windows: Vec<SwitcherWindow>, selected: usize, bar: &Bar) -> Self {
         let grid = Grid::new(windows.len(), (bar.width, bar.screen_height));
-        Self { id: Id::unique(), windows, selected, grid }
+        Self { id: Id::unique(), bar: bar.id, windows, selected, grid }
     }
 
     pub fn settings(&self, bar: &Bar) -> NewLayerShellSettings {
